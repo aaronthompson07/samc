@@ -35,15 +35,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $receiptRowId
             );
             $flash = $receiptRowId > 0 ? 'Receipt updated.' : 'Receipt added to this commission.';
+            audit_log($receiptRowId > 0 ? 'Updated commission receipt' : 'Added commission receipt', trim((string) ($_POST['receipt_id'] ?? '')) !== '' ? 'Receipt ' . trim((string) ($_POST['receipt_id'] ?? '')) . '.' : 'Saved a commission receipt.');
             $editingReceipt = null;
             $receiptRowId = 0;
         } elseif ($action === 'delete_receipt') {
             delete_commission_draft($employeeId, (int) ($_POST['receipt_row_id'] ?? 0));
             $flash = 'Draft receipt removed.';
+            audit_log('Removed commission receipt', 'Removed a draft commission receipt.');
             $editingReceipt = null;
             $receiptRowId = 0;
         } elseif ($action === 'submit_commission') {
             $submitted = submit_commission_drafts($employeeId);
+            audit_log(
+                'Submitted commission',
+                'Submitted commission #' . (int) ($submitted['id'] ?? 0) . ' for ' . format_commission_money((int) ($submitted['earned_cents'] ?? 0)) . '.'
+            );
             header('Location: commissions.php?submission=' . (int) ($submitted['id'] ?? 0) . '&submitted=1');
             exit;
         } else {
@@ -111,6 +117,7 @@ render_header('Commissions', 'commissions', $user);
         <div class="stat"><strong><?= h(format_commission_money((int) $viewSubmission['earned_cents'])) ?></strong><span>Commission earned</span></div>
       </div>
       <p class="muted">Commission rate on this submission: <?= h(format_commission_percent((float) $viewSubmission['commission_percent'])) ?>.</p>
+      <p class="pay-status <?= !empty($viewSubmission['paid']) ? 'paid' : 'unpaid' ?>"><?= !empty($viewSubmission['paid']) ? 'Paid' : 'Unpaid' ?><?= !empty($viewSubmission['paid']) && !empty($viewSubmission['paid_at']) ? ' · ' . h(format_stamp((string) $viewSubmission['paid_at'])) : '' ?></p>
       <?php foreach ($viewSubmission['receipts'] as $receipt): ?>
         <section class="panel commission-receipt">
           <div class="section-head">
@@ -280,6 +287,7 @@ render_header('Commissions', 'commissions', $user);
                 <th>Receipts</th>
                 <th>Sales</th>
                 <th>Commission earned</th>
+                <th>Status</th>
               </tr>
             </thead>
             <tbody>
@@ -289,6 +297,7 @@ render_header('Commissions', 'commissions', $user);
                   <td><?= h((string) $submission['receipt_count']) ?></td>
                   <td class="hours-cell"><?= h(format_commission_money((int) $submission['sales_cents'])) ?></td>
                   <td class="hours-cell"><?= h(format_commission_money((int) $submission['earned_cents'])) ?></td>
+                  <td><span class="pay-status <?= !empty($submission['paid']) ? 'paid' : 'unpaid' ?>"><?= !empty($submission['paid']) ? 'Paid' : 'Unpaid' ?></span></td>
                 </tr>
               <?php endforeach; ?>
             </tbody>

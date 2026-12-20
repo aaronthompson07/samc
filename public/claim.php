@@ -35,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $action = (string) ($_POST['action'] ?? 'claim');
         if ($action === 'cancel_claim') {
             cancel_roster_claim_request($identity);
+            audit_log('Cancelled roster claim', 'Cancelled a pending roster claim.');
             $_SESSION['claim_flash'] = 'Claim request cancelled.';
             header('Location: claim.php');
             exit;
@@ -48,6 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (claim_needs_high_command_approval($employee)) {
             request_roster_claim($employeeId, $identity);
+            audit_log('Requested roster claim', 'Requested to claim ' . audit_staff_label($employee) . '.');
             $_SESSION['claim_flash'] = employee_identifier($employee) . ' needs High Command approval. Your request is waiting.';
             header('Location: claim.php');
             exit;
@@ -56,6 +58,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $claimed = claim_roster_employee($employeeId, $identity);
         $_SESSION['employee_id'] = (int) $claimed['id'];
         unset($_SESSION['staff_google']);
+        audit_log('Claimed roster spot', 'Claimed ' . audit_staff_label($claimed) . '.', [
+            'type' => 'staff',
+            'id' => (int) $claimed['id'],
+            'name' => (string) $claimed['name'],
+            'callsign' => employee_identifier($claimed),
+        ]);
         header('Location: dashboard.php');
         exit;
     } catch (RuntimeException $exception) {

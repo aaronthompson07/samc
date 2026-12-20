@@ -530,7 +530,29 @@ function commission_normalize_submission(array $row): array
         'sales_cents' => (int) $row['sales_cents'],
         'commissionable_cents' => (int) $row['commissionable_cents'],
         'earned_cents' => (int) $row['earned_cents'],
+        'paid' => !empty($row['paid']),
+        'paid_at' => !empty($row['paid_at']) ? (string) $row['paid_at'] : null,
+        'paid_by' => !empty($row['paid_by']) ? (int) $row['paid_by'] : null,
     ];
+}
+
+function set_commission_paid(int $submissionId, bool $paid, int $actorId): array
+{
+    $submission = commission_submission_by_id($submissionId);
+    if ($submission === null) {
+        throw new RuntimeException('That commission record could not be found.');
+    }
+    $now = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+    $stmt = db()->prepare(
+        'UPDATE commission_submissions SET paid = ?, paid_at = ?, paid_by = ? WHERE id = ?'
+    );
+    $stmt->execute([
+        $paid ? 1 : 0,
+        $paid ? $now : null,
+        $paid ? $actorId : null,
+        $submissionId,
+    ]);
+    return commission_submission_by_id($submissionId) ?? $submission;
 }
 
 function commission_submission_by_id(int $id): ?array

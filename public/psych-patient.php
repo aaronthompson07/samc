@@ -31,20 +31,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'claim_patient') {
             set_psych_patient_provider($patientId, (int) $user['id']);
             $flash = 'Patient added to your list.';
+            audit_log('Claimed psych patient', 'Claimed a psych patient chart.');
         } elseif ($action === 'add_condition') {
             add_psych_condition($patientId, (string) ($_POST['condition'] ?? ''), (int) $user['id']);
             $flash = 'Condition added.';
+            audit_log('Added psych condition', 'Added a condition on a psych chart.');
         } elseif ($action === 'remove_condition') {
             remove_psych_condition($patientId, (string) ($_POST['condition_id'] ?? ''));
             $flash = 'Condition removed.';
+            audit_log('Removed psych condition', 'Removed a condition from a psych chart.');
         } elseif ($action === 'add_note') {
             $visibleToPatient = !empty($_POST['visible_to_patient']);
             add_psych_note($patientId, (int) $user['id'], 'staff', (int) $user['id'], (string) ($_POST['note'] ?? ''), $visibleToPatient);
             $flash = $visibleToPatient ? 'Note saved and shared with the patient.' : 'Note saved on the chart only.';
+            audit_log('Added psych note', $visibleToPatient ? 'Added a psych note visible to the patient.' : 'Added a psych chart note.');
         } elseif ($action === 'set_note_visibility') {
             $visibleToPatient = ((string) ($_POST['visible_to_patient'] ?? '')) === '1';
             set_psych_note_visibility((string) ($_POST['note_id'] ?? ''), $patientId, (int) $user['id'], $visibleToPatient);
             $flash = $visibleToPatient ? 'Patient can now see that note.' : 'That note is hidden from the patient.';
+            audit_log('Updated psych note visibility', $visibleToPatient ? 'Made a psych note visible to the patient.' : 'Hid a psych note from the patient.');
         } elseif ($action === 'add_appointment') {
             add_psych_appointment(
                 $patientId,
@@ -56,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'staff'
             );
             $flash = 'Appointment scheduled.';
+            audit_log('Scheduled psych appointment', 'Scheduled a psych appointment.');
         } elseif (in_array($action, ['confirm_appointment', 'decline_appointment', 'complete_appointment', 'cancel_appointment'], true)) {
             $status = match ($action) {
                 'confirm_appointment' => 'scheduled',
@@ -65,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             };
             update_psych_appointment_status((string) ($_POST['appointment_id'] ?? ''), $status, (int) $user['id']);
             $flash = 'Appointment updated.';
+            audit_log('Updated psych appointment', 'Updated a psych appointment to ' . $status . '.');
         } else {
             throw new RuntimeException('Unknown action.');
         }

@@ -57,6 +57,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="admin.php?section=bonus-scales" <?= $adminSection === 'bonus-scales' ? 'aria-current="page"' : '' ?>>Bonus scales</a>
           <a href="admin.php?section=commission-setup" <?= $adminSection === 'commission-setup' ? 'aria-current="page"' : '' ?>>Commission setup</a>
           <a href="admin.php?section=commissions" <?= $adminSection === 'commissions' ? 'aria-current="page"' : '' ?>>Commissions</a>
+          <a href="admin.php?section=logs" <?= $adminSection === 'logs' ? 'aria-current="page"' : '' ?>>Logs</a>
           <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
           <a href="admin.php?section=roster" <?= $adminSection === 'roster' ? 'aria-current="page"' : '' ?>>Roster</a>
           <a href="admin.php?section=approvals" <?= $adminSection === 'approvals' ? 'aria-current="page"' : '' ?>>Pending approvals</a>

@@ -12,7 +12,7 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
@@ -51,6 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Only High Command can change the SOP book.');
             }
             $saved = save_sop_image($_FILES['image'] ?? []);
+            audit_log('Uploaded SOP image', 'Uploaded an image for the SOP book.');
             echo json_encode(['ok' => true] + $saved, JSON_UNESCAPED_SLASHES);
         } catch (RuntimeException $exception) {
             http_response_code(400);
@@ -79,6 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return $lists;
             });
             $flash = 'Task added.';
+            audit_log('Added track task', 'Added ' . $tracks[$track] . ' task: ' . $label . '.');
             $section = 'tasks';
         } elseif ($action === 'edit_task') {
             $track = (string) ($_POST['track'] ?? '');
@@ -101,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('That task could not be found.');
             }
             $flash = 'Task updated.';
+            audit_log('Updated track task', 'Updated ' . $tracks[$track] . ' task to: ' . $label . '.');
             $section = 'tasks';
         } elseif ($action === 'remove_task') {
             $track = (string) ($_POST['track'] ?? '');
@@ -114,6 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return $lists;
             });
             $flash = 'Task removed.';
+            audit_log('Removed track task', 'Removed a ' . $tracks[$track] . ' task.');
             $section = 'tasks';
         } elseif ($action === 'add_bonus_scale' || $action === 'edit_bonus_scale' || $action === 'delete_bonus_scale') {
             $section = 'bonus-scales';
@@ -125,6 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     (string) ($_POST['kind'] ?? 'hours')
                 );
                 $flash = 'Bonus scale added.';
+                audit_log('Added bonus scale', 'Added a ' . ((string) ($_POST['kind'] ?? 'hours') === 'pt' ? 'PT' : 'hours') . ' bonus scale.');
             } elseif ($action === 'edit_bonus_scale') {
                 update_bonus_scale(
                     (int) ($_POST['scale_id'] ?? 0),
@@ -133,9 +138,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     (string) ($_POST['amount'] ?? '')
                 );
                 $flash = 'Bonus scale updated.';
+                audit_log('Updated bonus scale', 'Updated a bonus scale.');
             } else {
                 delete_bonus_scale((int) ($_POST['scale_id'] ?? 0));
                 $flash = 'Bonus scale removed.';
+                audit_log('Removed bonus scale', 'Removed a bonus scale.');
             }
             $_SESSION['admin_flash'] = $flash;
             header('Location: admin.php?section=bonus-scales');
@@ -143,18 +150,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'save_eom_bonus') {
             $section = 'bonus-scales';
             save_eom_bonus_amount((string) ($_POST['amount'] ?? ''));
+            audit_log('Updated EOM bonus', 'Set Employee of the Month bonus to ' . format_bonus_amount(eom_bonus_amount()) . '.');
             $_SESSION['admin_flash'] = 'Employee of the Month bonus updated.';
             header('Location: admin.php?section=bonus-scales');
             exit;
         } elseif ($action === 'save_bonus_min_hours') {
             $section = 'bonus-scales';
             save_bonus_min_hours((string) ($_POST['min_hours'] ?? ''));
+            audit_log('Updated bonus minimum hours', 'Set bonus minimum hours to ' . format_bonus_hours(bonus_min_hours()) . '.');
             $_SESSION['admin_flash'] = 'Minimum hours for a bonus updated.';
             header('Location: admin.php?section=bonus-scales');
             exit;
         } elseif ($action === 'save_commission_percent') {
             $section = 'commission-setup';
             save_commission_percent((string) ($_POST['percent'] ?? ''));
+            audit_log('Updated commission percent', 'Set commission percent to ' . format_commission_percent(commission_percent()) . '.');
             $_SESSION['admin_flash'] = 'Commission percent updated.';
             header('Location: admin.php?section=commission-setup');
             exit;
@@ -167,6 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     !empty($_POST['earns_commission'])
                 );
                 $flash = 'Commission item added.';
+                audit_log('Added commission item', 'Added commission item: ' . trim((string) ($_POST['name'] ?? '')) . '.');
             } elseif ($action === 'edit_commission_item') {
                 update_commission_item(
                     (int) ($_POST['item_id'] ?? 0),
@@ -175,12 +186,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     !empty($_POST['earns_commission'])
                 );
                 $flash = 'Commission item updated.';
+                audit_log('Updated commission item', 'Updated commission item: ' . trim((string) ($_POST['name'] ?? '')) . '.');
             } else {
                 delete_commission_item((int) ($_POST['item_id'] ?? 0));
                 $flash = 'Commission item removed.';
+                audit_log('Removed commission item', 'Removed a commission item.');
             }
             $_SESSION['admin_flash'] = $flash;
             header('Location: admin.php?section=commission-setup');
+            exit;
+        } elseif ($action === 'mark_bonus_paid' || $action === 'mark_bonus_unpaid') {
+            $section = 'bonuses';
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            $postedYear = (int) ($_POST['year'] ?? $year);
+            $postedMonth = (int) ($_POST['month'] ?? $month);
+            if ($postedYear >= 2020 && $postedYear <= 2100) {
+                $year = $postedYear;
+            }
+            if ($postedMonth >= 1 && $postedMonth <= 12) {
+                $month = $postedMonth;
+            }
+            $monthKey = sprintf('%04d-%02d', $year, $month);
+            $paid = $action === 'mark_bonus_paid';
+            $row = set_bonus_paid($monthKey, $employeeId, $paid, (int) $user['id']);
+            audit_log(
+                $paid ? 'Marked bonus paid' : 'Marked bonus unpaid',
+                ($paid ? 'Marked ' : 'Unmarked ') . $monthKey . ' bonus for ' . audit_staff_label($row) . ' (' . format_bonus_amount((int) $row['bonus']) . ').'
+            );
+            $_SESSION['admin_flash'] = ($paid ? 'Marked bonus paid for ' : 'Marked bonus unpaid for ') . $row['name'] . '.';
+            header('Location: admin.php?section=bonuses&month=' . $month . '&year=' . $year);
+            exit;
+        } elseif ($action === 'mark_commission_paid' || $action === 'mark_commission_unpaid') {
+            $section = 'commissions';
+            $submissionId = (int) ($_POST['submission_id'] ?? 0);
+            $paid = $action === 'mark_commission_paid';
+            $submission = set_commission_paid($submissionId, $paid, (int) $user['id']);
+            audit_log(
+                $paid ? 'Marked commission paid' : 'Marked commission unpaid',
+                ($paid ? 'Marked' : 'Unmarked') . ' commission #' . $submissionId . ' for ' . $submission['employee_name'] . ($submission['callsign'] !== '' ? ' · ' . $submission['callsign'] : '') . ' (' . format_commission_money((int) $submission['earned_cents']) . ').'
+            );
+            $_SESSION['admin_flash'] = ($paid ? 'Marked commission paid for ' : 'Marked commission unpaid for ') . $submission['employee_name'] . '.';
+            header('Location: admin.php?section=commissions&id=' . $submissionId);
             exit;
         } elseif ($action === 'edit_punch') {
             $section = 'hours';
@@ -206,6 +252,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $year = (int) $clockIn->format('Y');
                 $month = (int) $clockIn->format('n');
             }
+            $punchStaff = employee_by_id($employeeId);
+            audit_log(
+                'Edited timeclock punch',
+                'Edited a punch for ' . audit_staff_label($punchStaff) . '. Reason: ' . trim((string) ($_POST['reason'] ?? '')) . '.'
+            );
             $_SESSION['admin_flash'] = 'Timeclock entry updated.';
             header('Location: admin.php?section=hours&month=' . $month . '&year=' . $year . '&employee_id=' . $employeeId);
             exit;
@@ -227,6 +278,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 revoke_certification($employeeId, $certTrack);
                 $flash = $trackLabel . ' removed from ' . $callsign . '.';
             }
+            audit_log(
+                $shouldGrant ? 'Granted certification' : 'Removed certification',
+                ($shouldGrant ? 'Granted ' : 'Removed ') . $trackLabel . ' for ' . audit_staff_label($staff) . '.'
+            );
             $_SESSION['admin_flash'] = $flash;
             header('Location: admin.php?section=certs#cert-staff-' . $employeeId);
             exit;
@@ -238,6 +293,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'callsign' => (string) ($_POST['callsign'] ?? ''),
             ]);
             $flash = (string) $created['name'] . ' was added to the roster as ' . employee_identifier($created) . '.';
+            audit_log('Added staff', 'Added ' . audit_staff_label($created) . ' to the roster.');
             $priorMatches = roster_removed_name_matches($addedName);
             if ($priorMatches) {
                 $prior = $priorMatches[0];
@@ -251,6 +307,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flash = 'Callsign updated.';
             $section = 'roster';
             $updated = employee_by_id($employeeId);
+            audit_log('Updated callsign', 'Updated callsign for ' . audit_staff_label($updated) . '.');
             $rosterAnchor = (string) ($updated['group'] ?? '');
         } elseif ($action === 'edit_group') {
             $employeeId = (int) ($_POST['employee_id'] ?? 0);
@@ -266,6 +323,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $flash = $target['name'] . ' moved to ' . ($groups[$group] ?? $group) . ' and was given callsign ' . employee_identifier($updated) . '.';
             }
+            audit_log('Updated roster group', $flash);
             $section = 'roster';
             $rosterAnchor = $group;
         } elseif ($action === 'unlink_gmail') {
@@ -276,6 +334,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             unlink_roster_gmail($employeeId);
             $flash = $target['name'] . ' is no longer linked to a Google account.';
+            audit_log('Unlinked Google account', 'Unlinked Google from ' . audit_staff_label($target) . '.');
             $section = 'roster';
             $rosterAnchor = (string) ($target['group'] ?? '');
         } elseif ($action === 'approve_claim' || $action === 'deny_claim') {
@@ -283,11 +342,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'approve_claim') {
                 $claimed = approve_roster_claim_request($requestId);
                 $flash = $claimed['name'] . ' is now linked to ' . (string) $claimed['email'] . '.';
+                audit_log('Approved roster claim', 'Approved claim for ' . audit_staff_label($claimed) . '.');
                 $rosterAnchor = (string) ($claimed['group'] ?? '');
             } else {
                 $denied = deny_roster_claim_request($requestId);
                 $target = employee_by_id((int) $denied['employee_id']);
                 $flash = 'Claim request denied.';
+                audit_log('Denied roster claim', 'Denied claim for ' . audit_staff_label($target) . '.');
                 $rosterAnchor = (string) ($target['group'] ?? '');
             }
             $section = 'approvals';
@@ -303,15 +364,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 remove_roster_employee($employeeId, (string) ($_POST['reason'] ?? ''), (int) $user['id']);
                 $flash = 'Staff member removed from the roster.';
+                audit_log('Removed staff', 'Removed ' . audit_staff_label($target) . ' from the roster. Reason: ' . trim((string) ($_POST['reason'] ?? '')) . '.');
             } elseif ($action === 'delete_staff') {
                 if (empty($_POST['confirm_delete'])) {
                     throw new RuntimeException('Confirm that you want to permanently delete this person.');
                 }
                 delete_removed_roster_employee($employeeId);
                 $flash = $target['name'] . ' was permanently deleted.';
+                audit_log('Deleted staff', 'Permanently deleted ' . $target['name'] . '.');
             } else {
                 $restored = restore_roster_employee($employeeId);
                 $flash = $restored['name'] . ' was restored to the roster as ' . employee_identifier($restored) . '.';
+                audit_log('Restored staff', 'Restored ' . audit_staff_label($restored) . ' to the roster.');
             }
             $section = 'roster';
             $rosterAnchor = (string) ($target['group'] ?? '');
@@ -325,9 +389,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     (int) ($_POST['points'] ?? 0)
                 );
                 $flash = 'Note added.';
+                audit_log('Added staff note', 'Added a note for ' . audit_staff_label(employee_by_id($employeeId)) . '.');
             } else {
                 delete_staff_note((int) ($_POST['note_id'] ?? 0));
                 $flash = 'Note deleted.';
+                audit_log('Deleted staff note', 'Deleted a note for ' . audit_staff_label(employee_by_id($employeeId)) . '.');
             }
             $section = 'notes';
             $_GET['notes_for'] = (string) $employeeId;
@@ -338,9 +404,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'save_ai_key') {
                 ai_save_key((string) ($_POST['api_key'] ?? ''));
                 $flash = 'Gemini API key saved.';
+                audit_log('Saved Gemini key', 'Saved the Gemini API key.');
             } else {
                 ai_clear_key();
                 $flash = 'Gemini API key removed.';
+                audit_log('Removed Gemini key', 'Removed the Gemini API key.');
             }
             $section = 'ai';
         } elseif ($action === 'add_sop' || $action === 'edit_sop' || $action === 'delete_sop') {
@@ -351,14 +419,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $editingSop = add_sop_section($_POST);
                 $sopId = (string) ($editingSop['id'] ?? '');
                 $flash = 'SOP section added.';
+                audit_log('Added SOP section', 'Added SOP section: ' . (string) ($editingSop['title'] ?? '') . '.');
             } elseif ($action === 'edit_sop') {
                 $sopId = (string) ($_POST['id'] ?? '');
                 update_sop_section($sopId, $_POST);
                 $flash = 'SOP section updated.';
                 $editingSop = sop_by_id($sopId);
+                audit_log('Updated SOP section', 'Updated SOP section: ' . (string) ($editingSop['title'] ?? '') . '.');
             } else {
                 delete_sop_section((string) ($_POST['id'] ?? ''));
                 $flash = 'SOP section deleted.';
+                audit_log('Deleted SOP section', 'Deleted an SOP section.');
                 $editingSop = null;
                 $sopId = '';
             }
@@ -370,9 +441,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'upload_carousel') {
                 $saved = save_carousel_photos($_FILES['photos'] ?? [], (int) $user['id']);
                 $flash = $saved === 1 ? 'Carousel photo uploaded.' : $saved . ' carousel photos uploaded.';
+                audit_log('Uploaded carousel photo', $flash);
             } else {
                 delete_carousel_photo((int) ($_POST['photo_id'] ?? 0));
                 $flash = 'Carousel photo deleted.';
+                audit_log('Deleted carousel photo', 'Deleted a carousel photo.');
             }
             $section = 'carousel';
         } elseif ($action === 'add_meeting_note' || $action === 'edit_meeting_note' || $action === 'delete_meeting_note') {
@@ -383,15 +456,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $editingMeeting = save_meeting_note($_POST, $user);
                 $meetingId = (int) $editingMeeting['id'];
                 $flash = 'Meeting notes posted.';
+                audit_log('Posted meeting notes', 'Posted meeting notes: ' . (string) ($editingMeeting['title'] ?? '') . '.');
             } elseif ($action === 'edit_meeting_note') {
                 $meetingId = (int) ($_POST['meeting_id'] ?? 0);
                 $editingMeeting = save_meeting_note($_POST, $user, $meetingId);
                 $flash = 'Meeting notes updated.';
+                audit_log('Updated meeting notes', 'Updated meeting notes: ' . (string) ($editingMeeting['title'] ?? '') . '.');
             } else {
                 delete_meeting_note((int) ($_POST['meeting_id'] ?? 0));
                 $editingMeeting = null;
                 $meetingId = 0;
                 $flash = 'Meeting notes deleted.';
+                audit_log('Deleted meeting notes', 'Deleted meeting notes.');
             }
             $section = 'meetings';
         }
@@ -456,6 +532,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (in_array($action, ['save_commission_percent', 'add_commission_item', 'edit_commission_item', 'delete_commission_item'], true)) {
             $section = 'commission-setup';
         }
+        if (in_array($action, ['mark_bonus_paid', 'mark_bonus_unpaid'], true)) {
+            $section = 'bonuses';
+        }
+        if (in_array($action, ['mark_commission_paid', 'mark_commission_unpaid'], true)) {
+            $section = 'commissions';
+        }
         if ($action === 'edit_punch') {
             $section = 'hours';
             $postedYear = (int) ($_POST['year'] ?? $year);
@@ -511,6 +593,15 @@ $bonusScales = bonus_scales_all('hours');
 $ptBonusScales = bonus_scales_all('pt');
 $bonusReport = month_bonus_report($monthKey);
 $bonusDueTotal = array_sum(array_column($bonusReport, 'bonus'));
+$bonusPaidTotal = 0;
+$bonusUnpaidTotal = 0;
+foreach ($bonusReport as $bonusRow) {
+    if (!empty($bonusRow['paid'])) {
+        $bonusPaidTotal += (int) $bonusRow['bonus'];
+    } else {
+        $bonusUnpaidTotal += (int) $bonusRow['bonus'];
+    }
+}
 $bonusReportHours = array_sum(array_column($bonusReport, 'hours'));
 $bonusReportPtHours = array_sum(array_column($bonusReport, 'pt_hours'));
 $eomBonusAmount = eom_bonus_amount();
@@ -521,9 +612,14 @@ $commissionSubmissions = commission_submissions_all();
 $commissionSubmissionId = (int) ($_GET['id'] ?? 0);
 $commissionSubmission = $commissionSubmissionId > 0 ? commission_submission_by_id($commissionSubmissionId) : null;
 $commissionEarnedTotal = 0;
+$commissionUnpaidTotal = 0;
 foreach ($commissionSubmissions as $commissionSubmissionRow) {
     $commissionEarnedTotal += (int) $commissionSubmissionRow['earned_cents'];
+    if (empty($commissionSubmissionRow['paid'])) {
+        $commissionUnpaidTotal += (int) $commissionSubmissionRow['earned_cents'];
+    }
 }
+$auditLogs = $section === 'logs' ? audit_logs_all() : [];
 $eomWinners = eom_results_for_month($monthKey);
 $hoursByGroup = [];
 foreach ($groups as $groupKey => $groupLabel) {
@@ -911,9 +1007,9 @@ render_header('Admin', 'admin', $user, $section);
       <?php endif; ?>
       <div class="stat-row compact four">
         <div class="stat"><strong><?= count($bonusReport) ?></strong><span>Staff listed</span></div>
-        <div class="stat"><strong><?= h(number_format((float) $bonusReportHours, 2)) ?></strong><span>Total hours</span></div>
-        <div class="stat"><strong><?= h(number_format((float) $bonusReportPtHours, 2)) ?></strong><span>PT hours</span></div>
         <div class="stat"><strong><?= h(format_bonus_amount((int) $bonusDueTotal)) ?></strong><span>Bonus due</span></div>
+        <div class="stat"><strong><?= h(format_bonus_amount((int) $bonusUnpaidTotal)) ?></strong><span>Unpaid</span></div>
+        <div class="stat"><strong><?= h(format_bonus_amount((int) $bonusPaidTotal)) ?></strong><span>Paid</span></div>
       </div>
       <?php if (!$bonusReport): ?>
         <p class="empty-note">No bonuses are due for this month.</p>
@@ -930,6 +1026,8 @@ render_header('Admin', 'admin', $user, $section);
               <th>PT Bonus</th>
               <th>EOM Bonus</th>
               <th>Bonus Due</th>
+              <th>Status</th>
+              <?php if ($canEdit): ?><th>Paid</th><?php endif; ?>
             </tr>
           </thead>
           <tbody>
@@ -943,6 +1041,24 @@ render_header('Admin', 'admin', $user, $section);
                 <td class="hours-cell"><?= h(format_bonus_amount((int) ($row['pt_bonus'] ?? 0))) ?></td>
                 <td class="hours-cell"><?= h(format_bonus_amount((int) ($row['eom_bonus'] ?? 0))) ?></td>
                 <td class="hours-cell"><?= h(format_bonus_amount((int) $row['bonus'])) ?></td>
+                <td>
+                  <span class="pay-status <?= !empty($row['paid']) ? 'paid' : 'unpaid' ?>"><?= !empty($row['paid']) ? 'Paid' : 'Unpaid' ?></span>
+                  <?php if (!empty($row['paid']) && !empty($row['paid_at'])): ?>
+                    <div class="muted pay-when"><?= h(format_stamp((string) $row['paid_at'])) ?></div>
+                  <?php endif; ?>
+                </td>
+                <?php if ($canEdit): ?>
+                  <td>
+                    <form method="post" class="pay-form">
+                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="<?= !empty($row['paid']) ? 'mark_bonus_unpaid' : 'mark_bonus_paid' ?>">
+                      <input type="hidden" name="employee_id" value="<?= h((string) $row['id']) ?>">
+                      <input type="hidden" name="month" value="<?= h((string) $month) ?>">
+                      <input type="hidden" name="year" value="<?= h((string) $year) ?>">
+                      <button class="btn <?= !empty($row['paid']) ? 'btn-secondary' : 'btn-primary' ?> edit-toggle" type="submit"><?= !empty($row['paid']) ? 'Mark unpaid' : 'Mark paid' ?></button>
+                    </form>
+                  </td>
+                <?php endif; ?>
               </tr>
             <?php endforeach; ?>
           </tbody>
@@ -1211,8 +1327,24 @@ render_header('Admin', 'admin', $user, $section);
             <p class="eyebrow">Commissions</p>
             <h2><?= h($commissionSubmission['employee_name']) ?><?= $commissionSubmission['callsign'] !== '' ? ' · ' . h($commissionSubmission['callsign']) : '' ?></h2>
             <p class="muted">Submitted <?= h(format_stamp($commissionSubmission['submitted_at'])) ?></p>
+            <p class="pay-status <?= !empty($commissionSubmission['paid']) ? 'paid' : 'unpaid' ?>">
+              <?= !empty($commissionSubmission['paid']) ? 'Paid' : 'Unpaid' ?>
+              <?php if (!empty($commissionSubmission['paid']) && !empty($commissionSubmission['paid_at'])): ?>
+                · <?= h(format_stamp((string) $commissionSubmission['paid_at'])) ?>
+              <?php endif; ?>
+            </p>
           </div>
-          <a class="btn btn-secondary" href="admin.php?section=commissions">Back to commissions</a>
+          <div class="pay-actions">
+            <?php if ($canEdit): ?>
+              <form method="post">
+                <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="<?= !empty($commissionSubmission['paid']) ? 'mark_commission_unpaid' : 'mark_commission_paid' ?>">
+                <input type="hidden" name="submission_id" value="<?= h((string) $commissionSubmission['id']) ?>">
+                <button class="btn <?= !empty($commissionSubmission['paid']) ? 'btn-secondary' : 'btn-primary' ?>" type="submit"><?= !empty($commissionSubmission['paid']) ? 'Mark unpaid' : 'Mark paid' ?></button>
+              </form>
+            <?php endif; ?>
+            <a class="btn btn-secondary" href="admin.php?section=commissions">Back to commissions</a>
+          </div>
         </div>
         <div class="stat-row compact four">
           <div class="stat"><strong><?= h((string) $commissionSubmission['receipt_count']) ?></strong><span>Receipts</span></div>
@@ -1264,9 +1396,10 @@ render_header('Admin', 'admin', $user, $section);
           </div>
         </div>
         <p class="muted">Open a commission record to see every receipt, item, quantity, discount, and payout input.</p>
-        <div class="stat-row compact three">
+        <div class="stat-row compact four">
           <div class="stat"><strong><?= h((string) count($commissionSubmissions)) ?></strong><span>Submissions</span></div>
           <div class="stat"><strong><?= h(format_commission_money($commissionEarnedTotal)) ?></strong><span>Commission earned</span></div>
+          <div class="stat"><strong><?= h(format_commission_money($commissionUnpaidTotal)) ?></strong><span>Unpaid</span></div>
           <div class="stat"><strong><?= h(format_commission_percent($commissionPercent)) ?></strong><span>Current rate</span></div>
         </div>
         <?php if (!$commissionSubmissions): ?>
@@ -1282,6 +1415,8 @@ render_header('Admin', 'admin', $user, $section);
                   <th>Receipts</th>
                   <th>Sales</th>
                   <th>Commission earned</th>
+                  <th>Status</th>
+                  <?php if ($canEdit): ?><th>Paid</th><?php endif; ?>
                 </tr>
               </thead>
               <tbody>
@@ -1293,6 +1428,17 @@ render_header('Admin', 'admin', $user, $section);
                     <td><?= h((string) $submission['receipt_count']) ?></td>
                     <td class="hours-cell"><?= h(format_commission_money((int) $submission['sales_cents'])) ?></td>
                     <td class="hours-cell"><?= h(format_commission_money((int) $submission['earned_cents'])) ?></td>
+                    <td><span class="pay-status <?= !empty($submission['paid']) ? 'paid' : 'unpaid' ?>"><?= !empty($submission['paid']) ? 'Paid' : 'Unpaid' ?></span></td>
+                    <?php if ($canEdit): ?>
+                      <td>
+                        <form method="post" class="pay-form">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="<?= !empty($submission['paid']) ? 'mark_commission_unpaid' : 'mark_commission_paid' ?>">
+                          <input type="hidden" name="submission_id" value="<?= h((string) $submission['id']) ?>">
+                          <button class="btn <?= !empty($submission['paid']) ? 'btn-secondary' : 'btn-primary' ?> edit-toggle" type="submit"><?= !empty($submission['paid']) ? 'Mark unpaid' : 'Mark paid' ?></button>
+                        </form>
+                      </td>
+                    <?php endif; ?>
                   </tr>
                 <?php endforeach; ?>
               </tbody>
@@ -1947,6 +2093,46 @@ render_header('Admin', 'admin', $user, $section);
           <?php endif; ?>
         <?php endif; ?>
       </section>
+    <?php elseif ($section === 'logs'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Logs</p>
+          <h2>Portal activity</h2>
+        </div>
+        <p><?= count($auditLogs) ?> recent entries</p>
+      </div>
+      <p class="muted">Each entry shows who did it, what they did, and when it happened.</p>
+      <?php if (!$auditLogs): ?>
+        <p class="empty-note">No activity has been logged yet.</p>
+      <?php else: ?>
+        <div class="table-wrap">
+          <table class="punch-table">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Who</th>
+                <th>What</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($auditLogs as $log): ?>
+                <tr>
+                  <td><?= h(format_stamp($log['logged_at'])) ?></td>
+                  <td>
+                    <?= h($log['actor_name']) ?>
+                    <?php if ($log['actor_callsign'] !== ''): ?>
+                      <div class="muted"><?= h($log['actor_callsign']) ?></div>
+                    <?php endif; ?>
+                  </td>
+                  <td><?= h($log['action']) ?></td>
+                  <td><?= h($log['details'] !== '' ? $log['details'] : '—') ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
     <?php endif; ?>
   </div>
 </section>

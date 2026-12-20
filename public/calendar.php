@@ -84,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             });
 
             $flash = $type === 'meeting' ? 'Meeting added to the calendar.' : 'Event added to the calendar.';
+            audit_log($type === 'meeting' ? 'Added calendar meeting' : 'Added calendar event', 'Added "' . $title . '" on ' . $date . '.');
             $monthKey = substr($date, 0, 7);
             $monthDate = DateTimeImmutable::createFromFormat('Y-m-d', $monthKey . '-01') ?: $monthDate;
             $prevMonth = $monthDate->modify('-1 month')->format('Y-m');
@@ -107,6 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('That calendar item could not be found.');
             }
             $flash = 'Calendar item removed.';
+            audit_log('Removed calendar item', 'Removed a calendar item.');
         } else {
             throw new RuntimeException('Unknown action.');
         }

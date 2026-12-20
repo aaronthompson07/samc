@@ -16,6 +16,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         reject_view_only_write($user);
         cast_eom_vote($user, (int) ($_POST['candidate_id'] ?? 0), $monthKey);
         $flash = 'Your Employee of the Month vote was saved.';
+        $votedForLog = employee_by_id((int) ($_POST['candidate_id'] ?? 0));
+        audit_log('Cast EOM vote', 'Voted for ' . audit_staff_label($votedForLog) . ' for Employee of the Month.');
         $existingVote = eom_vote_for_voter((int) $user['id'], $monthKey);
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();

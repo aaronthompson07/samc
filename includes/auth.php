@@ -173,6 +173,12 @@ function complete_staff_google_login(array $identity): void
             throw new RuntimeException('That Google account is linked to a roster person who is no longer active.');
         }
         $_SESSION['employee_id'] = (int) $employee['id'];
+        audit_log('Signed in', 'Staff signed in with Google.', [
+            'type' => 'staff',
+            'id' => (int) $employee['id'],
+            'name' => (string) $employee['name'],
+            'callsign' => employee_identifier($employee),
+        ]);
         return;
     }
 
@@ -181,6 +187,12 @@ function complete_staff_google_login(array $identity): void
         'sub' => (string) $identity['sub'],
         'name' => (string) ($identity['name'] ?? $identity['email']),
     ];
+    audit_log('Signed in', 'Unclaimed staff signed in with Google.', [
+        'type' => 'unclaimed',
+        'id' => null,
+        'name' => (string) ($identity['name'] ?? $identity['email']),
+        'callsign' => (string) $identity['email'],
+    ]);
 }
 
 function complete_patient_google_login(array $identity): void
@@ -196,10 +208,20 @@ function complete_patient_google_login(array $identity): void
         throw new RuntimeException('That patient account is not active.');
     }
     $_SESSION['patient_id'] = (int) $patient['id'];
+    $name = trim((string) ($patient['first_name'] ?? '') . ' ' . (string) ($patient['last_name'] ?? ''));
+    audit_log('Signed in', 'Patient signed in with Google.', [
+        'type' => 'patient',
+        'id' => (int) $patient['id'],
+        'name' => $name !== '' ? $name : (string) ($patient['name'] ?? $patient['email'] ?? 'Patient'),
+        'callsign' => '',
+    ]);
 }
 
 function logout_user(): void
 {
+    if (current_user() || current_patient() || staff_google_identity()) {
+        audit_log('Signed out', 'Signed out of the portal.');
+    }
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
         $params = session_get_cookie_params();

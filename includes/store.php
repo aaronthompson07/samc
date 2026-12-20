@@ -3499,5 +3499,64 @@ function month_bonus_report(string $monthKey): array
         static fn(array $row): bool => (int) ($row['bonus'] ?? 0) > 0
     ));
     usort($rows, static fn(array $a, array $b): int => strnatcasecmp((string) $a['callsign'], (string) $b['callsign']));
+    $payouts = bonus_payouts_for_month($monthKey);
+    foreach ($rows as &$row) {
+        $payout = $payouts[(int) $row['id']] ?? null;
+        $row['paid'] = !empty($payout['paid']);
+        $row['paid_at'] = $payout['paid_at'] ?? null;
+        $row['paid_amount'] = $payout['amount'] ?? (int) $row['bonus'];
+    }
+    unset($row);
     return $rows;
+}
+
+function bonus_payouts_for_month(string $monthKey): array
+{
+    db_install();
+    $stmt = db()->prepare('SELECT * FROM bonus_payouts WHERE month_key = ?');
+    $stmt->execute([$monthKey]);
+    $payouts = [];
+    foreach ($stmt as $row) {
+        $payouts[(int) $row['employee_id']] = [
+            'month_key' => (string) $row['month_key'],
+            'employee_id' => (int) $row['employee_id'],
+            'amount' => (int) $row['amount'],
+            'paid' => !empty($row['paid']),
+            'paid_at' => $row['paid_at'] !== null && $row['paid_at'] !== '' ? (string) $row['paid_at'] : null,
+            'paid_by' => $row['paid_by'] !== null ? (int) $row['paid_by'] : null,
+        ];
+    }
+    return $payouts;
+}
+
+function set_bonus_paid(string $monthKey, int $employeeId, bool $paid, int $actorId): array
+{
+    $report = month_bonus_report($monthKey);
+    $row = null;
+    foreach ($report as $entry) {
+        if ((int) $entry['id'] === $employeeId) {
+            $row = $entry;
+            break;
+        }
+    }
+    if ($row === null) {
+        throw new RuntimeException('That bonus is not on this month’s report.');
+    }
+
+    $now = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+    $stmt = db()->prepare(
+        'INSERT INTO bonus_payouts (month_key, employee_id, amount, paid, paid_at, paid_by)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE amount = VALUES(amount), paid = VALUES(paid), paid_at = VALUES(paid_at), paid_by = VALUES(paid_by)'
+    );
+    $stmt->execute([
+        $monthKey,
+        $employeeId,
+        (int) $row['bonus'],
+        $paid ? 1 : 0,
+        $paid ? $now : null,
+        $paid ? $actorId : null,
+    ]);
+
+    return $row;
 }

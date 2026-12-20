@@ -354,6 +354,33 @@ function db_install(): void
             INDEX (receipt_row_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS bonus_payouts (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            month_key CHAR(7) NOT NULL,
+            employee_id INT UNSIGNED NOT NULL,
+            amount INT NOT NULL,
+            paid TINYINT(1) NOT NULL DEFAULT 0,
+            paid_at VARCHAR(32) NULL,
+            paid_by INT UNSIGNED NULL,
+            UNIQUE KEY month_employee (month_key, employee_id),
+            INDEX (month_key)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS audit_logs (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            logged_at VARCHAR(32) NOT NULL,
+            actor_type VARCHAR(16) NOT NULL,
+            actor_id INT UNSIGNED NULL,
+            actor_name VARCHAR(190) NOT NULL,
+            actor_callsign VARCHAR(40) NOT NULL DEFAULT "",
+            action VARCHAR(80) NOT NULL,
+            details TEXT NOT NULL,
+            INDEX (logged_at),
+            INDEX (actor_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
 
     db_add_column('employees', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
     db_add_column('employees', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');
@@ -365,11 +392,14 @@ function db_install(): void
     db_add_column('psych_patients', 'thoughts', 'TEXT NULL');
     db_add_column('psych_patients', 'profile_complete', 'TINYINT(1) NOT NULL DEFAULT 1');
     db_add_column('bonus_scales', 'kind', 'VARCHAR(16) NOT NULL DEFAULT "hours"');
+    db_add_column('commission_submissions', 'paid', 'TINYINT(1) NOT NULL DEFAULT 0');
+    db_add_column('commission_submissions', 'paid_at', 'VARCHAR(32) NULL');
+    db_add_column('commission_submissions', 'paid_by', 'INT UNSIGNED NULL');
 }
 
 function db_add_column(string $table, string $column, string $definition): void
 {
-    $allowed = ['employees', 'psych_patients', 'bonus_scales'];
+    $allowed = ['employees', 'psych_patients', 'bonus_scales', 'commission_submissions'];
     if (!in_array($table, $allowed, true) || !preg_match('/^[a-z_]+$/', $column)) {
         throw new RuntimeException('Unknown schema change.');
     }

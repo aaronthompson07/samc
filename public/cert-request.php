@@ -44,6 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return $applications;
             });
             $flash = 'Certification request submitted. You are now listed for FTO sign-off.';
+            audit_log('Submitted cert request', 'Applied for ' . ($tracks[$track] ?? $track) . '.');
         }
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();

@@ -23,6 +23,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             set_psych_patient_provider($patientId, (int) $user['id']);
             $flash = 'Patient added to your list.';
+            $patientName = trim((string) ($patient['first_name'] ?? '') . ' ' . (string) ($patient['last_name'] ?? ''));
+            audit_log('Claimed psych patient', 'Claimed patient ' . ($patientName !== '' ? $patientName : ('#' . $patientId)) . '.');
         } else {
             throw new RuntimeException('Unknown action.');
         }

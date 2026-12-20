@@ -19,12 +19,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'choose_provider') {
             set_psych_patient_provider((int) $patient['id'], (int) ($_POST['provider_id'] ?? 0));
             $flash = 'Provider saved.';
+            audit_log('Chose psych provider', 'Chose a psych provider.');
         } elseif ($action === 'add_note') {
             if ($providerId < 1) {
                 throw new RuntimeException('Choose a provider before sending a note.');
             }
             add_psych_note((int) $patient['id'], $providerId, 'patient', (int) $patient['id'], (string) ($_POST['note'] ?? ''));
             $flash = 'Note sent to your provider.';
+            audit_log('Sent psych note', 'Sent a note to their psych provider.');
         } elseif ($action === 'request_appointment') {
             if ($providerId < 1) {
                 throw new RuntimeException('Choose a provider before requesting an appointment.');
@@ -39,6 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'patient'
             );
             $flash = 'Appointment request sent.';
+            audit_log('Requested psych appointment', 'Requested a psych appointment.');
         } else {
             throw new RuntimeException('Unknown action.');
         }

@@ -84,6 +84,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $application = fto_application_by_id($applicationId) ?? $application;
         $flash = 'Sign-off recorded.';
+        $traineeLog = employee_by_id((int) $application['employee_id']);
+        audit_log('FTO sign-off', 'Signed off ' . (string) ($checklist[$item] ?? $item) . ' for ' . audit_staff_label($traineeLog) . '.');
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();
     }

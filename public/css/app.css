@@ -1157,6 +1157,12 @@ textarea { min-height: 110px; resize: vertical; }
   font-family: var(--font-display);
   font-weight: 700;
 }
+.pay-status { font-weight: 700; }
+.pay-status.paid { color: var(--cyan); }
+.pay-status.unpaid { color: var(--pink-soft); }
+.pay-when { margin-top: 0.2rem; font-size: 0.82rem; }
+.pay-form { margin: 0; }
+.pay-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
 .bonus-scale-table td { vertical-align: middle; }
 .bonus-scale-table input {
   width: 110px;

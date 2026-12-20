@@ -34,6 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return $entries;
             });
             $flash = 'Clocked in.';
+            audit_log('Clocked in', 'Clocked in.');
         } elseif ($action === 'clock_out') {
             $open = open_punch($employeeId);
             if (!$open) {
@@ -49,6 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 return $entries;
             });
             $flash = 'Clocked out.';
+            audit_log('Clocked out', 'Clocked out.');
         } elseif ($action === 'edit' || $action === 'add') {
             $reason = trim((string) ($_POST['reason'] ?? ''));
             $clockIn = parse_local_datetime((string) ($_POST['clock_in'] ?? ''));
@@ -91,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     return $entries;
                 });
                 $flash = 'Missed punch added.';
+                audit_log('Added timeclock punch', 'Added a missed punch. Reason: ' . $reason . '.');
             } else {
                 $entryId = (string) ($_POST['entry_id'] ?? '');
                 $updated = false;
@@ -121,6 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('That timeclock entry could not be found.');
                 }
                 $flash = 'Timeclock entry updated.';
+                audit_log('Edited timeclock punch', 'Edited a timeclock punch. Reason: ' . $reason . '.');
             }
         }
     } catch (RuntimeException $exception) {

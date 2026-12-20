@@ -21,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'fix_report') {
             $corrected = gemini_fix_report($report);
             $flash = 'Report corrected.';
+            audit_log('Corrected report', 'Ran a staff report through Gemini.');
         } else {
             throw new RuntimeException('Unknown action.');
         }

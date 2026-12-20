@@ -24,6 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             (string) ($_POST['phone'] ?? ''),
             (string) ($_POST['thoughts'] ?? '')
         );
+        $profileName = trim((string) ($_POST['first_name'] ?? '') . ' ' . (string) ($_POST['last_name'] ?? ''));
+        audit_log('Completed patient profile', 'Completed patient profile' . ($profileName !== '' ? ' for ' . $profileName : '') . '.');
         header('Location: patient.php');
         exit;
     } catch (RuntimeException $exception) {
