@@ -192,7 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $rosterAnchor = (string) ($target['group'] ?? '');
             }
             $section = 'roster';
-        } elseif ($action === 'remove_staff' || $action === 'restore_staff') {
+        } elseif ($action === 'remove_staff' || $action === 'restore_staff' || $action === 'delete_staff') {
             $employeeId = (int) ($_POST['employee_id'] ?? 0);
             $target = employee_by_id($employeeId);
             if (!$target) {
@@ -204,12 +204,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 remove_roster_employee($employeeId, (string) ($_POST['reason'] ?? ''), (int) $user['id']);
                 $flash = 'Staff member removed from the roster.';
+            } elseif ($action === 'delete_staff') {
+                if (empty($_POST['confirm_delete'])) {
+                    throw new RuntimeException('Confirm that you want to permanently delete this person.');
+                }
+                delete_removed_roster_employee($employeeId);
+                $flash = $target['name'] . ' was permanently deleted.';
             } else {
                 $restored = restore_roster_employee($employeeId);
                 $flash = $restored['name'] . ' was restored to the roster as ' . employee_identifier($restored) . '.';
             }
             $section = 'roster';
             $rosterAnchor = (string) ($target['group'] ?? '');
+        } elseif ($action === 'add_staff_note' || $action === 'delete_staff_note') {
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            if ($action === 'add_staff_note') {
+                add_staff_note(
+                    $employeeId,
+                    $user,
+                    (string) ($_POST['body'] ?? ''),
+                    (int) ($_POST['points'] ?? 0)
+                );
+                $flash = 'Note added.';
+            } else {
+                delete_staff_note((int) ($_POST['note_id'] ?? 0));
+                $flash = 'Note deleted.';
+            }
+            $section = 'roster';
+            $rosterAnchor = 'staff-notes';
+            $_GET['notes_for'] = (string) $employeeId;
         } elseif ($action === 'save_ai_key' || $action === 'clear_ai_key') {
             if (!$isHighCommand) {
                 throw new RuntimeException('Only High Command can change the Gemini API key.');
@@ -245,8 +268,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($error === '' && $section === 'roster' && $flash !== '') {
             $_SESSION['admin_flash'] = $flash;
-            $hash = isset($groups[$rosterAnchor]) ? '#admin-roster-' . $rosterAnchor : '';
-            header('Location: admin.php?section=roster' . $hash);
+            $hash = $rosterAnchor === 'staff-notes'
+                ? '#staff-notes'
+                : (isset($groups[$rosterAnchor]) ? '#admin-roster-' . $rosterAnchor : '');
+            $notesQuery = $rosterAnchor === 'staff-notes' ? '&notes_for=' . (int) ($_POST['employee_id'] ?? 0) : '';
+            header('Location: admin.php?section=roster' . $notesQuery . $hash);
             exit;
         }
     } catch (RuntimeException $exception) {
@@ -304,6 +330,15 @@ foreach ($groups as $groupKey => $groupLabel) {
 $certEmployees = $employees;
 usort($certEmployees, static fn(array $a, array $b): int => strnatcasecmp(employee_identifier($a), employee_identifier($b)));
 $pendingClaims = roster_claim_requests_pending();
+$notesFor = (int) ($_GET['notes_for'] ?? 0);
+$notesEmployee = $notesFor > 0 ? employee_by_id($notesFor) : null;
+$notePeople = employees_all();
+usort($notePeople, static fn(array $a, array $b): int => strnatcasecmp(
+    employee_identifier($a) !== '' ? employee_identifier($a) : (string) $a['name'],
+    employee_identifier($b) !== '' ? employee_identifier($b) : (string) $b['name']
+));
+$selectedNotes = $notesEmployee ? staff_notes_for_employee((int) $notesEmployee['id']) : [];
+$selectedPoints = $notesEmployee ? staff_note_points_total((int) $notesEmployee['id']) : 0;
 $removedEmployees = array_values(array_filter(
     employees_all(),
     static fn(array $employee): bool => empty($employee['active'])
@@ -682,6 +717,7 @@ render_header('Admin', 'admin', $user);
         <?php foreach ($groups as $key => $label): ?>
           <a class="chip" href="#admin-roster-<?= h($key) ?>"><?= h($label) ?></a>
         <?php endforeach; ?>
+        <a class="chip" href="#staff-notes">Notes</a>
       </div>
       <div class="admin-roster-stack">
         <?php foreach ($groups as $key => $label): ?>
@@ -803,6 +839,7 @@ render_header('Admin', 'admin', $user);
                 <th>Group</th>
                 <th>Termination reason</th>
                 <th>Restore</th>
+                <th>Delete</th>
               </tr>
             </thead>
             <tbody>
@@ -820,12 +857,88 @@ render_header('Admin', 'admin', $user);
                       <button class="btn btn-secondary edit-toggle" type="submit">Restore</button>
                     </form>
                   </td>
+                  <td>
+                    <form method="post" class="delete-staff-form">
+                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="delete_staff">
+                      <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                      <label class="confirm-delete">
+                        <input type="checkbox" name="confirm_delete" value="1" required>
+                        Permanently delete
+                      </label>
+                      <button class="btn btn-secondary edit-toggle" type="submit">Delete</button>
+                    </form>
+                  </td>
                 </tr>
               <?php endforeach; ?>
             </tbody>
           </table>
         </div>
       <?php endif; ?>
+
+      <section class="panel staff-notes" id="staff-notes">
+        <h2>Staff notes and points</h2>
+        <p class="muted">Add disciplinary notes or any other roster note. Each note records who wrote it. Points can be positive or negative and are totaled for that person.</p>
+        <form method="get" class="staff-notes-picker">
+          <input type="hidden" name="section" value="roster">
+          <label>Staff member
+            <select name="notes_for" required onchange="this.form.submit()">
+              <option value="">Select a person</option>
+              <?php foreach ($notePeople as $person): ?>
+                <option value="<?= h((string) $person['id']) ?>" <?= $notesEmployee && (int) $notesEmployee['id'] === (int) $person['id'] ? 'selected' : '' ?>>
+                  <?= h($person['name']) ?><?= employee_identifier($person) !== '' ? ' · ' . h(employee_identifier($person)) : '' ?><?= empty($person['active']) ? ' · removed' : '' ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <button class="btn btn-secondary" type="submit">Open notes</button>
+        </form>
+
+        <?php if ($notesEmployee): ?>
+          <div class="staff-notes-head">
+            <div>
+              <p class="eyebrow"><?= h($notesEmployee['name']) ?></p>
+              <h3><?= h(employee_identifier($notesEmployee) !== '' ? employee_identifier($notesEmployee) : 'No callsign') ?></h3>
+            </div>
+            <p class="staff-points">Points: <?= h((string) $selectedPoints) ?></p>
+          </div>
+          <form method="post" class="form staff-note-form">
+            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="add_staff_note">
+            <input type="hidden" name="employee_id" value="<?= h((string) $notesEmployee['id']) ?>">
+            <label>Note
+              <textarea name="body" rows="4" required maxlength="2000" placeholder="Disciplinary action or other note"></textarea>
+            </label>
+            <label>Points
+              <input type="number" name="points" value="0" min="-100" max="100" step="1">
+            </label>
+            <button class="btn btn-primary" type="submit">Add note</button>
+          </form>
+          <?php if (!$selectedNotes): ?>
+            <p class="empty-note">No notes for this person yet.</p>
+          <?php else: ?>
+            <div class="staff-note-list">
+              <?php foreach ($selectedNotes as $note): ?>
+                <article class="staff-note">
+                  <div class="staff-note-meta">
+                    <strong><?= h((string) $note['author_name']) ?><?= $note['author_callsign'] !== '' ? ' · ' . h((string) $note['author_callsign']) : '' ?></strong>
+                    <span><?= h(format_psych_safe_datetime((string) $note['created_at'])) ?></span>
+                    <span>Points: <?= h((string) $note['points']) ?></span>
+                  </div>
+                  <p><?= nl2br(h((string) $note['body'])) ?></p>
+                  <form method="post">
+                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="delete_staff_note">
+                    <input type="hidden" name="employee_id" value="<?= h((string) $notesEmployee['id']) ?>">
+                    <input type="hidden" name="note_id" value="<?= h((string) $note['id']) ?>">
+                    <button class="btn btn-secondary edit-toggle" type="submit">Delete note</button>
+                  </form>
+                </article>
+              <?php endforeach; ?>
+            </div>
+          <?php endif; ?>
+        <?php endif; ?>
+      </section>
     <?php endif; ?>
   </div>
 </section>

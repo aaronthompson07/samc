@@ -1144,6 +1144,141 @@ function remove_roster_employee(int $employeeId, string $reason, int $removedBy)
     clear_roster_claim_requests_for_employee($employeeId);
 }
 
+function delete_removed_roster_employee(int $employeeId): void
+{
+    $target = employee_by_id($employeeId);
+    if ($target === null) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+    if (!empty($target['active'])) {
+        throw new RuntimeException('Remove this person from the roster before deleting them.');
+    }
+
+    store_update('employees.json', static function (array $employees) use ($employeeId): array {
+        return array_values(array_filter(
+            $employees,
+            static fn(array $employee): bool => (int) ($employee['id'] ?? 0) !== $employeeId
+        ));
+    });
+    store_update('timeclock.json', static function (array $entries) use ($employeeId): array {
+        return array_values(array_filter(
+            $entries,
+            static fn(array $entry): bool => (int) ($entry['employee_id'] ?? 0) !== $employeeId
+        ));
+    });
+    store_update('fto.json', static function (array $applications) use ($employeeId): array {
+        return array_values(array_filter(
+            $applications,
+            static fn(array $application): bool => (int) ($application['employee_id'] ?? 0) !== $employeeId
+        ));
+    });
+    psych_update(static function (array $data) use ($employeeId): array {
+        foreach ($data['patients'] as &$patient) {
+            if ((int) ($patient['provider_id'] ?? 0) === $employeeId) {
+                $patient['provider_id'] = 0;
+            }
+        }
+        unset($patient);
+        return $data;
+    });
+    clear_roster_claim_requests_for_employee($employeeId);
+    delete_staff_notes_for_employee($employeeId);
+}
+
+function staff_note_from_row(array $row): array
+{
+    return [
+        'id' => (int) $row['id'],
+        'employee_id' => (int) $row['employee_id'],
+        'author_id' => (int) $row['author_id'],
+        'author_name' => (string) $row['author_name'],
+        'author_callsign' => (string) $row['author_callsign'],
+        'points' => (int) $row['points'],
+        'body' => (string) $row['body'],
+        'created_at' => (string) $row['created_at'],
+    ];
+}
+
+function staff_notes_for_employee(int $employeeId): array
+{
+    $stmt = db()->prepare(
+        'SELECT id, employee_id, author_id, author_name, author_callsign, points, body, created_at
+         FROM staff_notes
+         WHERE employee_id = ?
+         ORDER BY created_at DESC, id DESC'
+    );
+    $stmt->execute([$employeeId]);
+    return array_map('staff_note_from_row', $stmt->fetchAll());
+}
+
+function staff_note_points_total(int $employeeId): int
+{
+    $stmt = db()->prepare('SELECT COALESCE(SUM(points), 0) FROM staff_notes WHERE employee_id = ?');
+    $stmt->execute([$employeeId]);
+    return (int) $stmt->fetchColumn();
+}
+
+function add_staff_note(int $employeeId, array $author, string $body, int $points): array
+{
+    $employee = employee_by_id($employeeId);
+    if ($employee === null) {
+        throw new RuntimeException('Choose a staff member.');
+    }
+    $body = trim($body);
+    if ($body === '') {
+        throw new RuntimeException('Enter a note.');
+    }
+    if (mb_strlen($body) > 2000) {
+        throw new RuntimeException('Keep the note under 2,000 characters.');
+    }
+    if ($points < -100 || $points > 100) {
+        throw new RuntimeException('Points must be between -100 and 100.');
+    }
+
+    $stmt = db()->prepare(
+        'INSERT INTO staff_notes (
+            employee_id, author_id, author_name, author_callsign, points, body, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    $stmt->execute([
+        $employeeId,
+        (int) ($author['id'] ?? 0),
+        trim((string) ($author['name'] ?? 'High Command')),
+        employee_identifier($author),
+        $points,
+        $body,
+        (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
+    ]);
+
+    $noteId = (int) db()->lastInsertId();
+    $stmt = db()->prepare(
+        'SELECT id, employee_id, author_id, author_name, author_callsign, points, body, created_at
+         FROM staff_notes
+         WHERE id = ?'
+    );
+    $stmt->execute([$noteId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        throw new RuntimeException('The note could not be saved.');
+    }
+    return staff_note_from_row($row);
+}
+
+function delete_staff_note(int $noteId): void
+{
+    $stmt = db()->prepare('DELETE FROM staff_notes WHERE id = ?');
+    $stmt->execute([$noteId]);
+    if ($stmt->rowCount() < 1) {
+        throw new RuntimeException('That note could not be found.');
+    }
+}
+
+function delete_staff_notes_for_employee(int $employeeId): void
+{
+    $stmt = db()->prepare('DELETE FROM staff_notes WHERE employee_id = ?');
+    $stmt->execute([$employeeId]);
+}
+
 function format_termination_summary(?array $termination): string
 {
     if ($termination === null) {
