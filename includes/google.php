@@ -90,7 +90,7 @@ function google_http(string $url, array $options = []): array
     return $data;
 }
 
-function google_exchange_code(string $code): array
+function google_exchange_code(string $code, ?string $redirectUri = null): array
 {
     $token = google_http('https://oauth2.googleapis.com/token', [
         CURLOPT_POST => true,
@@ -98,7 +98,7 @@ function google_exchange_code(string $code): array
             'code' => $code,
             'client_id' => (string) google_config()['client_id'],
             'client_secret' => (string) google_config()['client_secret'],
-            'redirect_uri' => google_redirect_uri(),
+            'redirect_uri' => $redirectUri ?? google_redirect_uri(),
             'grant_type' => 'authorization_code',
         ]),
         CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],

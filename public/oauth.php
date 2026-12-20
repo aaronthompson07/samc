@@ -3,31 +3,8 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 
-$role = (string) ($_GET['role'] ?? $_SESSION['oauth_role'] ?? '');
-$error = '';
-
-try {
-    if (isset($_GET['error'])) {
-        throw new RuntimeException('Google sign-in was cancelled.');
-    }
-
-    if (!isset($_GET['code'])) {
-        if (!in_array($role, ['staff', 'patient'], true)) {
-            throw new RuntimeException('Choose staff or patient sign-in.');
-        }
-        header('Location: ' . google_auth_url($role));
-        exit;
-    }
-
-    $state = (string) ($_GET['state'] ?? '');
-    $expected = (string) ($_SESSION['oauth_state'] ?? '');
-    $role = (string) ($_SESSION['oauth_role'] ?? '');
-    unset($_SESSION['oauth_state'], $_SESSION['oauth_role']);
-    if ($expected === '' || !hash_equals($expected, $state)) {
-        throw new RuntimeException('Google sign-in could not be verified. Try again.');
-    }
-
-    $identity = google_exchange_code((string) $_GET['code']);
+function finish_google_login(array $identity, string $role): void
+{
     if ($role === 'staff') {
         complete_staff_google_login($identity);
         if (current_user()) {
@@ -49,6 +26,41 @@ try {
     }
 
     throw new RuntimeException('Choose staff or patient sign-in.');
+}
+
+$error = '';
+
+try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        csrf_check();
+        $role = (string) ($_POST['role'] ?? '');
+        $code = trim((string) ($_POST['code'] ?? ''));
+        if ($code === '') {
+            throw new RuntimeException('Google sign-in was cancelled.');
+        }
+        $identity = google_exchange_code($code, 'postmessage');
+        finish_google_login($identity, $role);
+    }
+
+    if (isset($_GET['error'])) {
+        throw new RuntimeException('Google sign-in was cancelled.');
+    }
+
+    if (!isset($_GET['code'])) {
+        header('Location: index.php');
+        exit;
+    }
+
+    $state = (string) ($_GET['state'] ?? '');
+    $expected = (string) ($_SESSION['oauth_state'] ?? '');
+    $role = (string) ($_SESSION['oauth_role'] ?? '');
+    unset($_SESSION['oauth_state'], $_SESSION['oauth_role']);
+    if ($expected === '' || !hash_equals($expected, $state)) {
+        throw new RuntimeException('Google sign-in could not be verified. Try again.');
+    }
+
+    $identity = google_exchange_code((string) $_GET['code']);
+    finish_google_login($identity, $role);
 } catch (Throwable $exception) {
     $error = $exception->getMessage();
 }
