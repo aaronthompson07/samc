@@ -45,6 +45,7 @@ function roster_groups(): array
         'physician_assistants' => 'Physician Assistant',
         'registered_nurse' => 'Registered Nurse',
         'cna_cadet' => 'CNA',
+        'volunteer' => 'Volunteer',
         'spec_ops' => 'Spec Ops',
     ];
 }
@@ -59,6 +60,7 @@ function roster_callsign_ranges(): array
         'physician_assistants' => [41, 59],
         'registered_nurse' => [60, 99],
         'cna_cadet' => [120, 134],
+        'volunteer' => [150, 165],
     ];
 }
 
@@ -411,7 +413,7 @@ function store_ensure(): void
                 if (isset($sop['body']) && is_array($sop['body'])) {
                     foreach ($sop['body'] as &$paragraph) {
                         if ($paragraph === 'High Command is ER-1 through ER-4. Low Command is ER-5 through ER-8. Spec Ops reports to High Command unless attached to an ER team.') {
-                            $paragraph = 'High Command is ER-1 through ER-4. Attending MD is ER-5 through ER-8. Fellow MD is ER-9 through ER-26. Resident MD is ER-27 through ER-40. Physician Assistant is ER-41 through ER-59. Registered Nurse is ER-60 through ER-99. CNA is ER-120 through ER-134. Spec Ops reports to High Command unless attached to an ER team.';
+                            $paragraph = 'High Command is ER-1 through ER-4. Attending MD is ER-5 through ER-8. Fellow MD is ER-9 through ER-26. Resident MD is ER-27 through ER-40. Physician Assistant is ER-41 through ER-59. Registered Nurse is ER-60 through ER-99. CNA is ER-120 through ER-134. Volunteer is ER-150 through ER-165. Spec Ops reports to High Command unless attached to an ER team.';
                         }
                         if ($paragraph === 'The ER board assigns bays to High Command ER-1 through ER-4 and Low Command ER-5 through ER-8. The charge lead owns triage flow.') {
                             $paragraph = 'The ER board assigns bays to High Command ER-1 through ER-4 and Attending MD ER-5 through ER-8. The charge lead owns triage flow.';
