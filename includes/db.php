@@ -142,6 +142,16 @@ function db_install(): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS fto_notes (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            application_id VARCHAR(40) NOT NULL,
+            author_id INT UNSIGNED NOT NULL,
+            body TEXT NOT NULL,
+            created_at VARCHAR(32) NOT NULL,
+            INDEX (application_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
         'CREATE TABLE IF NOT EXISTS calendar_events (
             id VARCHAR(40) NOT NULL PRIMARY KEY,
             type VARCHAR(20) NOT NULL,
@@ -718,6 +728,7 @@ function db_load_fto(): array
             'submitted_at' => (string) $row['submitted_at'],
             'status' => (string) $row['status'],
             'signoffs' => [],
+            'notes' => [],
         ];
     }
     foreach (db()->query('SELECT * FROM fto_signoffs') as $row) {
@@ -731,12 +742,25 @@ function db_load_fto(): array
             'note' => (string) $row['note'],
         ];
     }
+    foreach (db()->query('SELECT * FROM fto_notes ORDER BY created_at ASC, id ASC') as $row) {
+        $id = (string) $row['application_id'];
+        if (!isset($applications[$id])) {
+            continue;
+        }
+        $applications[$id]['notes'][] = [
+            'id' => (string) $row['id'],
+            'author_id' => (int) $row['author_id'],
+            'body' => (string) $row['body'],
+            'created_at' => (string) $row['created_at'],
+        ];
+    }
     return array_values($applications);
 }
 
 function db_save_fto(array $applications): void
 {
     $pdo = db();
+    $pdo->exec('DELETE FROM fto_notes');
     $pdo->exec('DELETE FROM fto_signoffs');
     $pdo->exec('DELETE FROM fto_applications');
     $insert = $pdo->prepare(
@@ -744,6 +768,9 @@ function db_save_fto(array $applications): void
     );
     $signoff = $pdo->prepare(
         'INSERT INTO fto_signoffs (application_id, task_id, signed_by, signed_at, note) VALUES (?, ?, ?, ?, ?)'
+    );
+    $note = $pdo->prepare(
+        'INSERT INTO fto_notes (id, application_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)'
     );
     foreach ($applications as $application) {
         $id = (string) ($application['id'] ?? '');
@@ -765,6 +792,22 @@ function db_save_fto(array $applications): void
                 (int) ($sign['signed_by'] ?? 0),
                 (string) ($sign['signed_at'] ?? ''),
                 (string) ($sign['note'] ?? ''),
+            ]);
+        }
+        foreach ($application['notes'] ?? [] as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $noteId = (string) ($entry['id'] ?? '');
+            if ($noteId === '') {
+                continue;
+            }
+            $note->execute([
+                $noteId,
+                $id,
+                (int) ($entry['author_id'] ?? 0),
+                (string) ($entry['body'] ?? ''),
+                (string) ($entry['created_at'] ?? ''),
             ]);
         }
     }

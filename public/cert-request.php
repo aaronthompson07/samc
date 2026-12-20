@@ -14,7 +14,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         reject_view_only_write($user);
-        if ($action === 'apply') {
+        if ($action === 'withdraw') {
+            $applicationId = (string) ($_POST['application_id'] ?? '');
+            $application = fto_application_by_id($applicationId);
+            if ($application === null || (int) ($application['employee_id'] ?? 0) !== $employeeId) {
+                throw new RuntimeException('That certification request was not found.');
+            }
+            if (!employee_can_remove_fto_application($user, $application)) {
+                throw new RuntimeException('You cannot withdraw this certification request.');
+            }
+            if (empty($_POST['confirm_remove'])) {
+                throw new RuntimeException('Confirm that you want to withdraw this certification request.');
+            }
+            withdraw_fto_application($applicationId);
+            $flash = 'Certification request withdrawn.';
+            audit_log('Withdrew cert request', 'Withdrew the ' . ($tracks[$application['track']] ?? $application['track']) . ' request.');
+        } elseif ($action === 'apply') {
             $track = (string) ($_POST['track'] ?? '');
             $statement = trim((string) ($_POST['statement'] ?? ''));
 
@@ -40,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'submitted_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
                     'status' => 'in_training',
                     'signoffs' => [],
+                    'notes' => [],
                 ];
                 return $applications;
             });
@@ -114,6 +130,18 @@ render_header('Cert Request', 'cert-request', $user);
               </div>
               <p><?= h($progress['done']) ?> of <?= h($progress['total']) ?> sign-offs</p>
               <a class="btn btn-secondary" href="fto-trainee.php?id=<?= h($application['id']) ?>">View checklist</a>
+              <?php if (employee_can_remove_fto_application($user, $application)): ?>
+                <form method="post" class="form fto-remove">
+                  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                  <input type="hidden" name="action" value="withdraw">
+                  <input type="hidden" name="application_id" value="<?= h($application['id']) ?>">
+                  <label class="check-inline">
+                    <input type="checkbox" name="confirm_remove" value="1" required>
+                    Withdraw this request
+                  </label>
+                  <button class="btn btn-secondary" type="submit">Withdraw request</button>
+                </form>
+              <?php endif; ?>
             </article>
           <?php endforeach; ?>
         </div>

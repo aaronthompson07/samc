@@ -5,6 +5,37 @@ require_once dirname(__DIR__) . '/includes/bootstrap.php';
 $user = require_fto_signoff_view();
 $isFto = employee_is_fto($user);
 $tracks = fto_tracks();
+$flash = '';
+$error = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $action = (string) ($_POST['action'] ?? '');
+
+    try {
+        reject_view_only_write($user);
+        if ($action !== 'withdraw') {
+            throw new RuntimeException('Unknown action.');
+        }
+        $applicationId = (string) ($_POST['application_id'] ?? '');
+        $application = fto_application_by_id($applicationId);
+        if ($application === null) {
+            throw new RuntimeException('That certification request was not found.');
+        }
+        if (!employee_can_remove_fto_application($user, $application)) {
+            throw new RuntimeException('You cannot remove this certification request.');
+        }
+        if (empty($_POST['confirm_remove'])) {
+            throw new RuntimeException('Confirm that you want to remove this certification request.');
+        }
+        $traineeLog = employee_by_id((int) $application['employee_id']);
+        withdraw_fto_application($applicationId);
+        $flash = 'FTO submission removed.';
+        audit_log('Removed FTO submission', 'Removed the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' request for ' . audit_staff_label($traineeLog) . '.');
+    } catch (RuntimeException $exception) {
+        $error = $exception->getMessage();
+    }
+}
 
 $board = array_values(array_filter(
     fto_applications(),
@@ -29,8 +60,18 @@ render_header('FTO', 'fto', $user);
         <p class="eyebrow">Trainee board</p>
         <h2>Submitted requests</h2>
       </div>
-      <p><?= $isFto ? 'You can open a trainee and sign off demonstrated items.' : 'Medical Board can review requests and checklists. Sign-offs stay with current FTOs.' ?></p>
+      <p><?php
+        if ($isFto) {
+            echo 'You can open a trainee, add training notes, sign off demonstrated items, or remove a submission.';
+        } elseif (employee_is_high_command($user)) {
+            echo 'High Command can review requests, add training notes, and remove submissions. Sign-offs stay with current FTOs.';
+        } else {
+            echo 'Medical Board can review requests and checklists. Sign-offs stay with current FTOs.';
+        }
+      ?></p>
     </div>
+    <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
+    <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
 
     <?php if (!$board): ?>
       <p class="empty-note">No certification requests have been submitted yet.</p>
@@ -45,6 +86,7 @@ render_header('FTO', 'fto', $user);
               <th>Progress</th>
               <th>Status</th>
               <th>Action</th>
+              <?php if ($isFto || employee_is_high_command($user)): ?><th>Remove</th><?php endif; ?>
             </tr>
           </thead>
           <tbody>
@@ -71,6 +113,24 @@ render_header('FTO', 'fto', $user);
                     <?= $isFto ? 'Review' : 'View' ?>
                   </a>
                 </td>
+                <?php if ($isFto || employee_is_high_command($user)): ?>
+                  <td>
+                    <?php if (employee_can_remove_fto_application($user, $application)): ?>
+                      <form method="post" class="fto-remove-inline">
+                        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                        <input type="hidden" name="action" value="withdraw">
+                        <input type="hidden" name="application_id" value="<?= h($application['id']) ?>">
+                        <label class="check-inline">
+                          <input type="checkbox" name="confirm_remove" value="1" required>
+                          Confirm
+                        </label>
+                        <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
+                      </form>
+                    <?php else: ?>
+                      <span class="muted">—</span>
+                    <?php endif; ?>
+                  </td>
+                <?php endif; ?>
               </tr>
             <?php endforeach; ?>
           </tbody>

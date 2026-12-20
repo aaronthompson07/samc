@@ -182,6 +182,7 @@ if ($isPatient) {
               <li>Apply for FTO, Surgeon, Psych, Mountain Rescue, Dive Certification, or Flight Certification.</li>
               <li>Write at least 20 characters explaining why you are applying. You can only have one open request per track.</li>
               <li>After you submit, a current FTO signs off each required demonstration.</li>
+              <li>You can withdraw an open request from Cert Request or the checklist. Confirm the withdrawal first.</li>
             </ul>
           </article>
 
@@ -191,6 +192,8 @@ if ($isPatient) {
               <ul>
                 <li>FTO lists submitted certification requests and their progress. The menu number is the count of open requests.</li>
                 <li>Open a trainee to review the checklist. Current FTOs can sign off demonstrated items. You cannot sign off your own request.</li>
+                <li>FTOs and High Command can add training notes without signing off a checklist item. Those notes stay on the request.</li>
+                <li>FTOs and High Command can remove a submission from the FTO board or checklist. Confirm the removal first. Removing a completed request also removes that certification.</li>
                 <?php if ($isMedicalBoard): ?>
                   <li>Medical Board can review requests and checklists. Sign-offs stay with current FTOs.</li>
                 <?php endif; ?>

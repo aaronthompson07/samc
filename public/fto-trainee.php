@@ -29,63 +29,91 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         reject_view_only_write($user);
-        if ($action !== 'signoff') {
+        $traineeLog = employee_by_id((int) $application['employee_id']);
+
+        if ($action === 'signoff') {
+            if (!$isFto) {
+                throw new RuntimeException('Only a current FTO can sign off training items.');
+            }
+            if ((int) $application['employee_id'] === (int) $user['id']) {
+                throw new RuntimeException('You cannot sign off your own application.');
+            }
+
+            $item = (string) ($_POST['item'] ?? '');
+            $note = trim((string) ($_POST['note'] ?? ''));
+            if (!isset($checklist[$item])) {
+                throw new RuntimeException('That checklist item was not found.');
+            }
+
+            store_update('fto.json', static function (array $applications) use ($applicationId, $item, $note, $user, $checklist): array {
+                foreach ($applications as &$entry) {
+                    if (($entry['id'] ?? '') !== $applicationId) {
+                        continue;
+                    }
+                    $entry['signoffs'][$item] = [
+                        'signed_by' => (int) $user['id'],
+                        'signed_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+                        'note' => $note,
+                    ];
+                    $progress = fto_progress($entry);
+                    $entry['status'] = $progress['complete'] ? 'complete' : 'in_training';
+                    if ($progress['complete']) {
+                        store_update('employees.json', static function (array $employees) use ($entry): array {
+                            foreach ($employees as &$employee) {
+                                if ((int) $employee['id'] !== (int) $entry['employee_id']) {
+                                    continue;
+                                }
+                                $track = (string) ($entry['track'] ?? '');
+                                $certs = $employee['certs'] ?? [];
+                                if ($track !== '' && !in_array($track, $certs, true)) {
+                                    $certs[] = $track;
+                                }
+                                $employee['certs'] = array_values($certs);
+                                if ($track === 'fto') {
+                                    $employee['is_fto'] = true;
+                                }
+                            }
+                            unset($employee);
+                            return $employees;
+                        });
+                    }
+                }
+                unset($entry);
+                return $applications;
+            });
+
+            $flash = 'Sign-off recorded.';
+            audit_log('FTO sign-off', 'Signed off ' . (string) ($checklist[$item] ?? $item) . ' for ' . audit_staff_label($traineeLog) . '.');
+        } elseif ($action === 'add_note') {
+            if (!employee_can_write_fto_notes($user, $application)) {
+                throw new RuntimeException('Only an FTO or High Command can add a training note.');
+            }
+            add_fto_note($applicationId, $user, (string) ($_POST['body'] ?? ''));
+            $flash = 'Training note saved. The checklist was not signed off.';
+            audit_log('Added FTO note', 'Added a training note for ' . audit_staff_label($traineeLog) . '.');
+        } elseif ($action === 'delete_note') {
+            if (!employee_can_write_fto_notes($user, $application)) {
+                throw new RuntimeException('Only an FTO or High Command can delete a training note.');
+            }
+            delete_fto_note($applicationId, (string) ($_POST['note_id'] ?? ''));
+            $flash = 'Training note deleted.';
+            audit_log('Deleted FTO note', 'Deleted a training note for ' . audit_staff_label($traineeLog) . '.');
+        } elseif ($action === 'withdraw') {
+            if (!employee_can_remove_fto_application($user, $application)) {
+                throw new RuntimeException('You cannot remove this certification request.');
+            }
+            if (empty($_POST['confirm_remove'])) {
+                throw new RuntimeException('Confirm that you want to remove this certification request.');
+            }
+            withdraw_fto_application($applicationId);
+            audit_log('Removed FTO submission', 'Removed the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' request for ' . audit_staff_label($traineeLog) . '.');
+            header('Location: ' . ($canViewSignoff && !$isOwner ? 'fto.php' : 'cert-request.php'));
+            exit;
+        } else {
             throw new RuntimeException('Unknown action.');
         }
-        if (!$isFto) {
-            throw new RuntimeException('Only a current FTO can sign off training items.');
-        }
-        if ((int) $application['employee_id'] === (int) $user['id']) {
-            throw new RuntimeException('You cannot sign off your own application.');
-        }
-
-        $item = (string) ($_POST['item'] ?? '');
-        $note = trim((string) ($_POST['note'] ?? ''));
-        if (!isset($checklist[$item])) {
-            throw new RuntimeException('That checklist item was not found.');
-        }
-
-        store_update('fto.json', static function (array $applications) use ($applicationId, $item, $note, $user, $checklist): array {
-            foreach ($applications as &$entry) {
-                if (($entry['id'] ?? '') !== $applicationId) {
-                    continue;
-                }
-                $entry['signoffs'][$item] = [
-                    'signed_by' => (int) $user['id'],
-                    'signed_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
-                    'note' => $note,
-                ];
-                $progress = fto_progress($entry);
-                $entry['status'] = $progress['complete'] ? 'complete' : 'in_training';
-                if ($progress['complete']) {
-                    store_update('employees.json', static function (array $employees) use ($entry): array {
-                        foreach ($employees as &$employee) {
-                            if ((int) $employee['id'] !== (int) $entry['employee_id']) {
-                                continue;
-                            }
-                            $track = (string) ($entry['track'] ?? '');
-                            $certs = $employee['certs'] ?? [];
-                            if ($track !== '' && !in_array($track, $certs, true)) {
-                                $certs[] = $track;
-                            }
-                            $employee['certs'] = array_values($certs);
-                            if ($track === 'fto') {
-                                $employee['is_fto'] = true;
-                            }
-                        }
-                        unset($employee);
-                        return $employees;
-                    });
-                }
-            }
-            unset($entry);
-            return $applications;
-        });
 
         $application = fto_application_by_id($applicationId) ?? $application;
-        $flash = 'Sign-off recorded.';
-        $traineeLog = employee_by_id((int) $application['employee_id']);
-        audit_log('FTO sign-off', 'Signed off ' . (string) ($checklist[$item] ?? $item) . ' for ' . audit_staff_label($traineeLog) . '.');
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();
     }
@@ -94,6 +122,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $trainee = employee_by_id((int) $application['employee_id']);
 $progress = fto_progress($application);
 $signoffs = $application['signoffs'] ?? [];
+$notes = $application['notes'] ?? [];
+$canWriteNotes = employee_can_write_fto_notes($user, $application);
+$canRemove = employee_can_remove_fto_application($user, $application);
 
 render_header('Training checklist', $canViewSignoff ? 'fto' : 'cert-request', $user);
 ?>
@@ -121,6 +152,57 @@ render_header('Training checklist', $canViewSignoff ? 'fto' : 'cert-request', $u
         <p class="notice">Only a current FTO can sign off these items.</p>
       <?php elseif ((int) $application['employee_id'] === (int) $user['id']): ?>
         <p class="notice">A different FTO must sign off your own training.</p>
+      <?php endif; ?>
+
+      <div class="fto-notes">
+        <h2>Training notes</h2>
+        <p class="muted">Notes stay on the request and do not sign off a demonstration.</p>
+        <?php if ($canWriteNotes): ?>
+          <form method="post" class="form">
+            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="add_note">
+            <label>Note
+              <textarea name="body" rows="4" required maxlength="2000" placeholder="Record progress, coaching, or anything that is not a sign-off."></textarea>
+            </label>
+            <button class="btn btn-primary" type="submit">Add note</button>
+          </form>
+        <?php endif; ?>
+        <?php if (!$notes): ?>
+          <p class="empty-note">No training notes yet.</p>
+        <?php else: ?>
+          <div class="staff-note-list">
+            <?php foreach ($notes as $note): ?>
+              <?php $author = employee_by_id((int) ($note['author_id'] ?? 0)); ?>
+              <article class="staff-note">
+                <div class="staff-note-meta">
+                  <strong><?= h($author['name'] ?? 'Staff') ?><?= $author ? ' · ' . h(employee_identifier($author)) : '' ?></strong>
+                  <span><?= h(format_stamp($note['created_at'] ?? null)) ?></span>
+                </div>
+                <p><?= nl2br(h((string) ($note['body'] ?? ''))) ?></p>
+                <?php if ($canWriteNotes): ?>
+                  <form method="post">
+                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="delete_note">
+                    <input type="hidden" name="note_id" value="<?= h((string) ($note['id'] ?? '')) ?>">
+                    <button class="btn btn-secondary edit-toggle" type="submit">Delete note</button>
+                  </form>
+                <?php endif; ?>
+              </article>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+
+      <?php if ($canRemove): ?>
+        <form method="post" class="form fto-remove">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="withdraw">
+          <label class="check-inline">
+            <input type="checkbox" name="confirm_remove" value="1" required>
+            <?= $isOwner ? 'Withdraw this certification request' : 'Remove this FTO submission' ?>
+          </label>
+          <button class="btn btn-secondary" type="submit"><?= $isOwner ? 'Withdraw request' : 'Remove submission' ?></button>
+        </form>
       <?php endif; ?>
     </div>
 

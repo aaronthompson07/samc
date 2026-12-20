@@ -2247,7 +2247,7 @@ function employee_is_fto(array $employee): bool
 
 function employee_can_view_fto_signoff(array $employee): bool
 {
-    return employee_is_fto($employee) || employee_is_medical_board($employee);
+    return employee_is_fto($employee) || employee_is_medical_board($employee) || employee_is_high_command($employee);
 }
 
 function fto_applications(): array
@@ -2296,6 +2296,149 @@ function fto_active_application(int $employeeId, string $track): ?array
         }
     }
     return null;
+}
+
+function employee_can_write_fto_notes(array $employee, array $application): bool
+{
+    if (!employee_can_edit_portal($employee)) {
+        return false;
+    }
+    if ((int) ($application['employee_id'] ?? 0) === (int) ($employee['id'] ?? 0)) {
+        return false;
+    }
+    return employee_is_fto($employee) || employee_is_high_command($employee);
+}
+
+function employee_can_remove_fto_application(array $employee, array $application): bool
+{
+    if (!employee_can_edit_portal($employee) || ($application['status'] ?? '') === 'withdrawn') {
+        return false;
+    }
+    $isOwner = (int) ($application['employee_id'] ?? 0) === (int) ($employee['id'] ?? 0);
+    $progress = fto_progress($application);
+    if ($isOwner) {
+        return empty($progress['complete']) && ($application['status'] ?? '') !== 'complete';
+    }
+    return employee_is_fto($employee) || employee_is_high_command($employee);
+}
+
+function add_fto_note(string $applicationId, array $author, string $body): array
+{
+    $body = trim($body);
+    if ($body === '') {
+        throw new RuntimeException('Write a training note before saving.');
+    }
+    if (mb_strlen($body) > 2000) {
+        throw new RuntimeException('Keep the training note under 2,000 characters.');
+    }
+
+    $saved = null;
+    store_update('fto.json', static function (array $applications) use ($applicationId, $author, $body, &$saved): array {
+        foreach ($applications as &$application) {
+            if (($application['id'] ?? '') !== $applicationId) {
+                continue;
+            }
+            if (($application['status'] ?? '') === 'withdrawn') {
+                throw new RuntimeException('That certification request is no longer open.');
+            }
+            $note = [
+                'id' => 'note_' . bin2hex(random_bytes(6)),
+                'author_id' => (int) $author['id'],
+                'body' => $body,
+                'created_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+            ];
+            if (!isset($application['notes']) || !is_array($application['notes'])) {
+                $application['notes'] = [];
+            }
+            $application['notes'][] = $note;
+            $saved = $note;
+        }
+        unset($application);
+        return $applications;
+    });
+
+    if ($saved === null) {
+        throw new RuntimeException('That certification request was not found.');
+    }
+    return $saved;
+}
+
+function delete_fto_note(string $applicationId, string $noteId): void
+{
+    $found = false;
+    store_update('fto.json', static function (array $applications) use ($applicationId, $noteId, &$found): array {
+        foreach ($applications as &$application) {
+            if (($application['id'] ?? '') !== $applicationId) {
+                continue;
+            }
+            $notes = [];
+            foreach ($application['notes'] ?? [] as $note) {
+                if (($note['id'] ?? '') === $noteId) {
+                    $found = true;
+                    continue;
+                }
+                $notes[] = $note;
+            }
+            $application['notes'] = $notes;
+        }
+        unset($application);
+        return $applications;
+    });
+
+    if (!$found) {
+        throw new RuntimeException('That training note was not found.');
+    }
+}
+
+function withdraw_fto_application(string $applicationId): array
+{
+    $withdrawn = null;
+    $wasComplete = false;
+    store_update('fto.json', static function (array $applications) use ($applicationId, &$withdrawn, &$wasComplete): array {
+        foreach ($applications as &$application) {
+            if (($application['id'] ?? '') !== $applicationId) {
+                continue;
+            }
+            if (($application['status'] ?? '') === 'withdrawn') {
+                throw new RuntimeException('That certification request was already removed.');
+            }
+            $progress = fto_progress($application);
+            $wasComplete = ($application['status'] ?? '') === 'complete' || !empty($progress['complete']);
+            $application['status'] = 'withdrawn';
+            $withdrawn = $application;
+        }
+        unset($application);
+        return $applications;
+    });
+
+    if ($withdrawn === null) {
+        throw new RuntimeException('That certification request was not found.');
+    }
+
+    if ($wasComplete) {
+        $employeeId = (int) ($withdrawn['employee_id'] ?? 0);
+        $track = (string) ($withdrawn['track'] ?? '');
+        if ($employeeId > 0 && $track !== '') {
+            store_update('employees.json', static function (array $employees) use ($employeeId, $track): array {
+                foreach ($employees as &$employee) {
+                    if ((int) $employee['id'] !== $employeeId) {
+                        continue;
+                    }
+                    $employee['certs'] = array_values(array_filter(
+                        $employee['certs'] ?? [],
+                        static fn($item): bool => $item !== $track
+                    ));
+                    if ($track === 'fto') {
+                        $employee['is_fto'] = false;
+                    }
+                }
+                unset($employee);
+                return $employees;
+            });
+        }
+    }
+
+    return $withdrawn;
 }
 
 function employee_certification_map(array $employee): array
