@@ -1,0 +1,289 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/includes/bootstrap.php';
+$user = require_login();
+$employeeId = (int) $user['id'];
+$flash = '';
+$error = '';
+
+$monthParam = (string) ($_GET['month'] ?? date('Y-m'));
+$monthDate = DateTimeImmutable::createFromFormat('Y-m-d', $monthParam . '-01') ?: new DateTimeImmutable('first day of this month');
+$monthKey = $monthDate->format('Y-m');
+$prevMonth = $monthDate->modify('-1 month')->format('Y-m');
+$nextMonth = $monthDate->modify('+1 month')->format('Y-m');
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $action = (string) ($_POST['action'] ?? '');
+
+    try {
+        if ($action === 'clock_in') {
+            if (open_punch($employeeId)) {
+                throw new RuntimeException('You are already clocked in.');
+            }
+            store_update('timeclock.json', static function (array $entries) use ($employeeId): array {
+                $entries[] = [
+                    'id' => 'tc_' . bin2hex(random_bytes(6)),
+                    'employee_id' => $employeeId,
+                    'clock_in' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+                    'clock_out' => null,
+                    'edits' => [],
+                ];
+                return $entries;
+            });
+            $flash = 'Clocked in.';
+        } elseif ($action === 'clock_out') {
+            $open = open_punch($employeeId);
+            if (!$open) {
+                throw new RuntimeException('You are not clocked in.');
+            }
+            store_update('timeclock.json', static function (array $entries) use ($open): array {
+                foreach ($entries as &$entry) {
+                    if ($entry['id'] === $open['id']) {
+                        $entry['clock_out'] = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+                    }
+                }
+                unset($entry);
+                return $entries;
+            });
+            $flash = 'Clocked out.';
+        } elseif ($action === 'edit' || $action === 'add') {
+            $reason = trim((string) ($_POST['reason'] ?? ''));
+            $clockIn = parse_local_datetime((string) ($_POST['clock_in'] ?? ''));
+            $clockOutRaw = trim((string) ($_POST['clock_out'] ?? ''));
+            $clockOut = $clockOutRaw === '' ? null : parse_local_datetime($clockOutRaw);
+
+            if ($reason === '' || mb_strlen($reason) < 8) {
+                throw new RuntimeException('Provide a reason of at least 8 characters for this edit.');
+            }
+            if (!$clockIn) {
+                throw new RuntimeException('Enter a valid clock-in time.');
+            }
+            if ($clockOutRaw !== '' && !$clockOut) {
+                throw new RuntimeException('Enter a valid clock-out time.');
+            }
+            if ($clockOut && $clockOut <= $clockIn) {
+                throw new RuntimeException('Clock-out must be after clock-in.');
+            }
+
+            $inStamp = $clockIn->format('Y-m-d\TH:i:s');
+            $outStamp = $clockOut?->format('Y-m-d\TH:i:s');
+
+            if ($action === 'add') {
+                store_update('timeclock.json', static function (array $entries) use ($employeeId, $inStamp, $outStamp, $reason): array {
+                    $entries[] = [
+                        'id' => 'tc_' . bin2hex(random_bytes(6)),
+                        'employee_id' => $employeeId,
+                        'clock_in' => $inStamp,
+                        'clock_out' => $outStamp,
+                        'edits' => [[
+                            'at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+                            'reason' => $reason,
+                            'before' => null,
+                            'after' => [
+                                'clock_in' => $inStamp,
+                                'clock_out' => $outStamp,
+                            ],
+                        ]],
+                    ];
+                    return $entries;
+                });
+                $flash = 'Missed punch added.';
+            } else {
+                $entryId = (string) ($_POST['entry_id'] ?? '');
+                $updated = false;
+                store_update('timeclock.json', static function (array $entries) use ($employeeId, $entryId, $inStamp, $outStamp, $reason, &$updated): array {
+                    foreach ($entries as &$entry) {
+                        if ($entry['id'] === $entryId && (int) $entry['employee_id'] === $employeeId) {
+                            $entry['edits'][] = [
+                                'at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+                                'reason' => $reason,
+                                'before' => [
+                                    'clock_in' => $entry['clock_in'],
+                                    'clock_out' => $entry['clock_out'],
+                                ],
+                                'after' => [
+                                    'clock_in' => $inStamp,
+                                    'clock_out' => $outStamp,
+                                ],
+                            ];
+                            $entry['clock_in'] = $inStamp;
+                            $entry['clock_out'] = $outStamp;
+                            $updated = true;
+                        }
+                    }
+                    unset($entry);
+                    return $entries;
+                });
+                if (!$updated) {
+                    throw new RuntimeException('That timeclock entry could not be found.');
+                }
+                $flash = 'Timeclock entry updated.';
+            }
+        }
+    } catch (RuntimeException $exception) {
+        $error = $exception->getMessage();
+    }
+}
+
+$open = open_punch($employeeId);
+$entries = timeclock_for_employee($employeeId);
+usort($entries, static fn(array $a, array $b): int => strcmp((string) $b['clock_in'], (string) $a['clock_in']));
+$monthEntries = array_values(array_filter(
+    $entries,
+    static fn(array $entry): bool => str_starts_with((string) $entry['clock_in'], $monthKey)
+));
+$monthHours = 0.0;
+foreach ($monthEntries as $entry) {
+    $monthHours += hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
+}
+
+render_header('Timeclock', 'timeclock', $user);
+?>
+<section class="page-hero">
+  <div class="wrap">
+    <p class="eyebrow">Timeclock</p>
+    <h1>Your monthly duty sheet</h1>
+    <p class="lead">Clock in and out for the current watch. Correct a punch only with a written reason.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap timeclock-top">
+    <div class="panel clock-card">
+      <p class="eyebrow"><?= $open ? 'Currently on duty' : 'Currently off duty' ?></p>
+      <h2><?= $open ? 'Clocked in' : 'Ready to clock in' ?></h2>
+      <?php if ($open): ?>
+        <p>Started <?= h(format_stamp($open['clock_in'])) ?> · <?= h(number_format(hours_between($open['clock_in'], null), 2)) ?> hours so far</p>
+      <?php else: ?>
+        <p>Start a punch when you take duty. End it before you leave.</p>
+      <?php endif; ?>
+      <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
+      <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
+      <form method="post" class="hero-actions">
+        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+        <?php if ($open): ?>
+          <input type="hidden" name="action" value="clock_out">
+          <button class="btn btn-pink" type="submit">Clock out</button>
+        <?php else: ?>
+          <input type="hidden" name="action" value="clock_in">
+          <button class="btn btn-primary" type="submit">Clock in</button>
+        <?php endif; ?>
+      </form>
+    </div>
+
+    <form class="panel form" method="post">
+      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+      <input type="hidden" name="action" value="add">
+      <h2>Add a missed punch</h2>
+      <p class="muted">Use this if you forgot to clock in or out. A reason is required.</p>
+      <label>Clock in
+        <input type="datetime-local" name="clock_in" required>
+      </label>
+      <label>Clock out
+        <input type="datetime-local" name="clock_out">
+      </label>
+      <label>Reason for adding this punch
+        <textarea name="reason" required minlength="8" placeholder="Example: Radio assignment started before I reached the terminal."></textarea>
+      </label>
+      <button class="btn btn-secondary" type="submit">Add punch</button>
+    </form>
+  </div>
+
+  <div class="wrap">
+    <div class="section-head month-head">
+      <div>
+        <p class="eyebrow">Month view</p>
+        <h2><?= h($monthDate->format('F Y')) ?></h2>
+      </div>
+      <div class="month-nav">
+        <a class="btn btn-secondary" href="timeclock.php?month=<?= h($prevMonth) ?>">Previous month</a>
+        <a class="btn btn-secondary" href="timeclock.php?month=<?= h($nextMonth) ?>">Next month</a>
+      </div>
+    </div>
+    <div class="stat-row compact">
+      <div class="stat"><strong><?= count($monthEntries) ?></strong><span>Punches this month</span></div>
+      <div class="stat"><strong><?= h(number_format($monthHours, 2)) ?></strong><span>Hours this month</span></div>
+    </div>
+
+    <?php if (!$monthEntries): ?>
+      <p class="empty-note">No punches recorded for this month.</p>
+    <?php else: ?>
+      <div class="table-wrap">
+        <table class="punch-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Clock in</th>
+              <th>Clock out</th>
+              <th>Hours</th>
+              <th>Status</th>
+              <th>Corrections</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($monthEntries as $entry): ?>
+              <?php
+                $edits = $entry['edits'] ?? [];
+                $lastEdit = $edits ? $edits[array_key_last($edits)] : null;
+                $isOpen = empty($entry['clock_out']);
+              ?>
+              <tr>
+                <td><?= h(format_day($entry['clock_in'] ?? null)) ?></td>
+                <td><?= h(format_clock($entry['clock_in'] ?? null)) ?></td>
+                <td><?= h(format_clock($entry['clock_out'] ?? null)) ?></td>
+                <td class="hours-cell"><?= h(number_format(hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null), 2)) ?></td>
+                <td>
+                  <span class="duty-pill <?= $isOpen ? 'on' : 'off' ?>"><?= $isOpen ? 'Open' : 'Closed' ?></span>
+                </td>
+                <td class="correction-cell">
+                  <?php if ($lastEdit): ?>
+                    <strong><?= count($edits) ?> edit<?= count($edits) === 1 ? '' : 's' ?></strong>
+                    <span><?= h($lastEdit['reason'] ?? '') ?></span>
+                  <?php else: ?>
+                    <span class="muted">None</span>
+                  <?php endif; ?>
+                </td>
+                <td>
+                  <button class="btn btn-secondary edit-toggle" type="button" data-edit-row="edit-<?= h($entry['id']) ?>">Edit</button>
+                </td>
+              </tr>
+              <tr class="edit-row" id="edit-<?= h($entry['id']) ?>" hidden>
+                <td colspan="7">
+                  <?php if ($edits): ?>
+                    <div class="edit-log">
+                      <?php foreach ($edits as $edit): ?>
+                        <p><strong>Edited <?= h(format_stamp($edit['at'] ?? null)) ?>:</strong> <?= h($edit['reason'] ?? '') ?></p>
+                      <?php endforeach; ?>
+                    </div>
+                  <?php endif; ?>
+                  <form method="post" class="form">
+                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="edit">
+                    <input type="hidden" name="entry_id" value="<?= h($entry['id']) ?>">
+                    <div class="form-row">
+                      <label>Clock in
+                        <input type="datetime-local" name="clock_in" required value="<?= h(substr((string) $entry['clock_in'], 0, 16)) ?>">
+                      </label>
+                      <label>Clock out
+                        <input type="datetime-local" name="clock_out" value="<?= h($entry['clock_out'] ? substr((string) $entry['clock_out'], 0, 16) : '') ?>">
+                      </label>
+                    </div>
+                    <label>Reason for this edit
+                      <textarea name="reason" required minlength="8" placeholder="Explain why this punch is being changed."></textarea>
+                    </label>
+                    <button class="btn btn-primary" type="submit">Save correction</button>
+                  </form>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    <?php endif; ?>
+  </div>
+</section>
+<?php
+render_footer();

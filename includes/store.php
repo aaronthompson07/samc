@@ -1,0 +1,2038 @@
+<?php
+declare(strict_types=1);
+
+function store_path(string $file): string
+{
+    return STORAGE_PATH . DIRECTORY_SEPARATOR . $file;
+}
+
+function store_read(string $file): array
+{
+    $path = store_path($file);
+    if (!is_file($path)) {
+        return [];
+    }
+
+    $handle = fopen($path, 'rb');
+    if ($handle === false) {
+        return [];
+    }
+
+    flock($handle, LOCK_SH);
+    $raw = stream_get_contents($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+
+    $data = json_decode($raw ?: '[]', true);
+    return is_array($data) ? $data : [];
+}
+
+function store_write(string $file, array $data): void
+{
+    $path = store_path($file);
+    $handle = fopen($path, 'c+b');
+    if ($handle === false) {
+        throw new RuntimeException('Unable to write storage file: ' . $file);
+    }
+
+    flock($handle, LOCK_EX);
+    ftruncate($handle, 0);
+    rewind($handle);
+    fwrite($handle, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    fflush($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+}
+
+function store_update(string $file, callable $mutator): array
+{
+    $path = store_path($file);
+    $handle = fopen($path, 'c+b');
+    if ($handle === false) {
+        throw new RuntimeException('Unable to update storage file: ' . $file);
+    }
+
+    flock($handle, LOCK_EX);
+    $raw = stream_get_contents($handle);
+    $data = json_decode($raw ?: '[]', true);
+    if (!is_array($data)) {
+        $data = [];
+    }
+
+    $data = $mutator($data);
+    rewind($handle);
+    ftruncate($handle, 0);
+    fwrite($handle, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    fflush($handle);
+    flock($handle, LOCK_UN);
+    fclose($handle);
+
+    return $data;
+}
+
+function roster_groups(): array
+{
+    return [
+        'high_command' => 'High Command',
+        'attending_mds' => 'Attending MD',
+        'fellow_mds' => 'Fellow MD',
+        'resident_mds' => 'Resident MD',
+        'physician_assistants' => 'Physician Assistant',
+        'registered_nurse' => 'Registered Nurse',
+        'cna_cadet' => 'CNA',
+        'spec_ops' => 'Spec Ops',
+    ];
+}
+
+function roster_callsign_ranges(): array
+{
+    return [
+        'high_command' => [1, 4],
+        'attending_mds' => [5, 8],
+        'fellow_mds' => [9, 26],
+        'resident_mds' => [27, 40],
+        'physician_assistants' => [41, 59],
+        'registered_nurse' => [60, 99],
+        'cna_cadet' => [120, 134],
+    ];
+}
+
+function roster_group_has_title(string $group): bool
+{
+    return $group === 'high_command';
+}
+
+function high_command_title_for_callsign(string $callsign): string
+{
+    return match (normalize_roster_callsign($callsign)) {
+        'ER-1' => 'Chief Medical Officer',
+        'ER-2' => 'Chief Executive Officer',
+        'ER-3' => 'Chief Administrative Officer',
+        'ER-4' => 'Chief Clinical Officer',
+        default => '',
+    };
+}
+
+function roster_title_for_assignment(string $group, string $callsign): string
+{
+    if (!roster_group_has_title($group)) {
+        return '';
+    }
+    return high_command_title_for_callsign($callsign);
+}
+
+function employee_roster_title(array $employee): string
+{
+    return roster_title_for_assignment(
+        (string) ($employee['group'] ?? ''),
+        employee_identifier($employee)
+    );
+}
+
+function roster_group_range_label(string $group): string
+{
+    $ranges = roster_callsign_ranges();
+    if (!isset($ranges[$group])) {
+        return '';
+    }
+    return 'ER-' . $ranges[$group][0] . ' through ER-' . $ranges[$group][1];
+}
+
+function normalize_roster_callsign(string $callsign): string
+{
+    $callsign = strtoupper(trim($callsign));
+    $callsign = preg_replace('/\s+/', '', $callsign) ?? $callsign;
+    if (preg_match('/^ER-?(\d+)$/', $callsign, $matches)) {
+        return 'ER-' . (string) ((int) $matches[1]);
+    }
+    return $callsign;
+}
+
+function callsign_er_number(string $callsign): ?int
+{
+    $callsign = normalize_roster_callsign($callsign);
+    if (preg_match('/^ER-(\d+)$/', $callsign, $matches)) {
+        return (int) $matches[1];
+    }
+    return null;
+}
+
+function callsign_allowed_for_group(string $callsign, string $group): bool
+{
+    $callsign = normalize_roster_callsign($callsign);
+    if ($callsign === '') {
+        return false;
+    }
+
+    $number = callsign_er_number($callsign);
+    $ranges = roster_callsign_ranges();
+    if (isset($ranges[$group])) {
+        if ($number !== null) {
+            return $number >= $ranges[$group][0] && $number <= $ranges[$group][1];
+        }
+        if ($group === 'high_command') {
+            return (bool) preg_match('/^HC-\d+$/', $callsign);
+        }
+        return false;
+    }
+
+    if ($group === 'spec_ops') {
+        return (bool) preg_match('/^SO-\d+$/', $callsign);
+    }
+
+    return true;
+}
+
+function callsign_requirement_message(string $group): string
+{
+    $groups = roster_groups();
+    $label = $groups[$group] ?? $group;
+    $range = roster_group_range_label($group);
+    if ($range !== '') {
+        if ($group === 'high_command') {
+            return $label . ' callsigns are ' . $range . ', or HC-1, HC-2, and so on.';
+        }
+        return $label . ' callsigns are ' . $range . '.';
+    }
+    if ($group === 'spec_ops') {
+        return 'Spec Ops callsigns are SO-1, SO-2, and so on.';
+    }
+    return 'Enter a valid callsign for ' . $label . '.';
+}
+
+function assert_callsign_for_group(string $callsign, string $group): void
+{
+    if (!callsign_allowed_for_group($callsign, $group)) {
+        throw new RuntimeException(callsign_requirement_message($group));
+    }
+}
+
+function taken_callsigns(array $employees, ?int $ignoreEmployeeId = null): array
+{
+    $taken = [];
+    foreach ($employees as $employee) {
+        if ($ignoreEmployeeId !== null && (int) ($employee['id'] ?? 0) === $ignoreEmployeeId) {
+            continue;
+        }
+        if (empty($employee['active'])) {
+            continue;
+        }
+        $callsign = normalize_roster_callsign(employee_identifier($employee));
+        if ($callsign === '') {
+            continue;
+        }
+        $taken[$callsign] = true;
+    }
+    return $taken;
+}
+
+function next_callsign_for_group(string $group, array $employees, ?int $ignoreEmployeeId = null): ?string
+{
+    $taken = taken_callsigns($employees, $ignoreEmployeeId);
+    $ranges = roster_callsign_ranges();
+    if (isset($ranges[$group])) {
+        for ($number = $ranges[$group][0]; $number <= $ranges[$group][1]; $number++) {
+            $callsign = 'ER-' . $number;
+            if (!isset($taken[$callsign])) {
+                return $callsign;
+            }
+        }
+        return null;
+    }
+
+    $prefix = $group === 'spec_ops' ? 'SO-' : '';
+    if ($prefix === '') {
+        return null;
+    }
+    for ($number = 1; $number <= 99; $number++) {
+        $callsign = $prefix . $number;
+        if (!isset($taken[$callsign])) {
+            return $callsign;
+        }
+    }
+    return null;
+}
+
+function migrate_roster_assignments(array $employees): array
+{
+    foreach ($employees as &$employee) {
+        if (empty($employee['active'])) {
+            $employee['callsign'] = '';
+            $employee['badge'] = '';
+            $employee['title'] = '';
+            continue;
+        }
+        $identifier = normalize_roster_callsign(employee_identifier($employee));
+        $employee['callsign'] = $identifier;
+        $employee['badge'] = $identifier;
+
+        $number = callsign_er_number($identifier);
+        if (($employee['group'] ?? '') === 'low_command') {
+            if ($number !== null && $number >= 5 && $number <= 8) {
+                $employee['group'] = 'attending_mds';
+                if (($employee['title'] ?? '') === 'ER Physician') {
+                    $employee['title'] = 'Attending MD';
+                }
+            } else {
+                $employee['group'] = 'cna_cadet';
+                $employee['title'] = '';
+            }
+        }
+        if (($employee['group'] ?? '') === 'cna_cadet' && ($employee['title'] ?? '') === 'CNA Cadet') {
+            $employee['title'] = 'CNA';
+        }
+        $employee['title'] = roster_title_for_assignment((string) ($employee['group'] ?? ''), $identifier);
+    }
+    unset($employee);
+
+    $legacyPrefixes = [
+        'fellow_mds' => '/^MD-F/i',
+        'attending_mds' => '/^MD-A/i',
+        'physician_assistants' => '/^PA-/i',
+        'registered_nurse' => '/^RN-/i',
+        'cna_cadet' => '/^CNA-/i',
+    ];
+
+    foreach ($employees as &$employee) {
+        $group = (string) ($employee['group'] ?? '');
+        $callsign = employee_identifier($employee);
+        if (!isset($legacyPrefixes[$group]) || !preg_match($legacyPrefixes[$group], $callsign)) {
+            continue;
+        }
+        $next = next_callsign_for_group($group, $employees, (int) ($employee['id'] ?? 0));
+        if ($next === null) {
+            continue;
+        }
+        $employee['callsign'] = $next;
+        $employee['badge'] = $next;
+        $employee['title'] = roster_title_for_assignment($group, $next);
+    }
+    unset($employee);
+
+    return $employees;
+}
+
+function store_ensure(): void
+{
+    if (!is_dir(STORAGE_PATH)) {
+        mkdir(STORAGE_PATH, 0775, true);
+    }
+    $sopMedia = STORAGE_PATH . DIRECTORY_SEPARATOR . 'sop-media';
+    if (!is_dir($sopMedia)) {
+        mkdir($sopMedia, 0775, true);
+    }
+
+    if (!is_file(store_path('employees.json'))) {
+        store_write('employees.json', seed_employees());
+    }
+    if (!is_file(store_path('sops.json'))) {
+        store_write('sops.json', seed_sops());
+    }
+    if (!is_file(store_path('timeclock.json'))) {
+        store_write('timeclock.json', seed_timeclock());
+    }
+    if (!is_file(store_path('fto.json'))) {
+        store_write('fto.json', []);
+    }
+    if (!is_file(store_path('tracks.json'))) {
+        store_write('tracks.json', seed_track_tasks());
+    }
+    if (!is_file(store_path('calendar.json'))) {
+        store_write('calendar.json', seed_calendar());
+    }
+    if (!is_file(store_path('ai.json'))) {
+        store_write('ai.json', [
+            'provider' => 'gemini',
+            'model' => 'gemini-3.5-flash-lite',
+            'api_key' => '',
+        ]);
+    }
+    if (!is_file(store_path('psych.json'))) {
+        store_write('psych.json', seed_psych());
+    }
+
+    $seedTracks = seed_track_tasks();
+    store_update('tracks.json', static function (array $lists) use ($seedTracks): array {
+        unset($lists['therapist']);
+        foreach ($seedTracks as $track => $tasks) {
+            if (!isset($lists[$track]) || !is_array($lists[$track])) {
+                $lists[$track] = $tasks;
+            }
+        }
+        return $lists;
+    });
+
+    if (is_file(store_path('fto.json'))) {
+        store_update('fto.json', static function (array $applications): array {
+            return array_values(array_filter(
+                $applications,
+                static fn(array $application): bool => ($application['track'] ?? '') !== 'therapist'
+            ));
+        });
+    }
+
+    store_update('employees.json', static function (array $employees): array {
+        foreach ($employees as &$employee) {
+            $group = (string) ($employee['group'] ?? '');
+            if ($group === 'er_1_4') {
+                $employee['group'] = 'high_command';
+            } elseif ($group === 'er_5_8') {
+                $employee['group'] = 'attending_mds';
+            }
+            if (!array_key_exists('is_fto', $employee)) {
+                $employee['is_fto'] = in_array($employee['title'] ?? '', [
+                    'Medical Director',
+                    'Assistant Director',
+                    'Shift Commander',
+                    'Charge Lead',
+                    'ER Supervisor',
+                ], true);
+            }
+            if (isset($employee['certs']) && is_array($employee['certs'])) {
+                $employee['certs'] = array_values(array_filter(
+                    $employee['certs'],
+                    static fn($track): bool => $track !== 'therapist'
+                ));
+            }
+            if (empty($employee['active'])) {
+                $employee['callsign'] = '';
+                $employee['badge'] = '';
+                continue;
+            }
+            $identifier = strtoupper(trim((string) ($employee['callsign'] ?? '')));
+            if ($identifier === '') {
+                $identifier = strtoupper(trim((string) ($employee['badge'] ?? '')));
+            }
+            $employee['callsign'] = $identifier;
+            $employee['badge'] = $identifier;
+        }
+        unset($employee);
+        return migrate_roster_assignments($employees);
+    });
+
+    if (is_file(store_path('sops.json'))) {
+        store_update('sops.json', static function (array $sops): array {
+            foreach ($sops as &$sop) {
+                if (isset($sop['list']) && is_array($sop['list'])) {
+                    foreach ($sop['list'] as &$item) {
+                        if ($item === 'Use badge and callsign on every note') {
+                            $item = 'Use your callsign on every note';
+                        }
+                        if ($item === 'ER-5 through ER-8 hold Low Command') {
+                            $item = 'ER-5 through ER-8 are Attending MD';
+                        }
+                        if ($item === 'Low Command runs the current watch') {
+                            $item = 'High Command runs the current watch';
+                        }
+                        if ($item === 'Switch to the command channel when Low Command calls it') {
+                            $item = 'Switch to the command channel when High Command calls it';
+                        }
+                        if ($item === 'Call Low Command if the board is saturated') {
+                            $item = 'Call High Command if the board is saturated';
+                        }
+                        if ($item === 'Ask Low Command if a record is locked') {
+                            $item = 'Ask High Command if a record is locked';
+                        }
+                    }
+                    unset($item);
+                }
+                if (isset($sop['body']) && is_array($sop['body'])) {
+                    foreach ($sop['body'] as &$paragraph) {
+                        if ($paragraph === 'High Command is ER-1 through ER-4. Low Command is ER-5 through ER-8. Spec Ops reports to High Command unless attached to an ER team.') {
+                            $paragraph = 'High Command is ER-1 through ER-4. Attending MD is ER-5 through ER-8. Fellow MD is ER-9 through ER-26. Resident MD is ER-27 through ER-40. Physician Assistant is ER-41 through ER-59. Registered Nurse is ER-60 through ER-99. CNA is ER-120 through ER-134. Spec Ops reports to High Command unless attached to an ER team.';
+                        }
+                        if ($paragraph === 'The ER board assigns bays to High Command ER-1 through ER-4 and Low Command ER-5 through ER-8. The charge lead owns triage flow.') {
+                            $paragraph = 'The ER board assigns bays to High Command ER-1 through ER-4 and Attending MD ER-5 through ER-8. The charge lead owns triage flow.';
+                        }
+                        if ($paragraph === 'If a procedure is missing, notify Low Command and continue with the safest approved action.') {
+                            $paragraph = 'If a procedure is missing, notify High Command and continue with the safest approved action.';
+                        }
+                        if ($paragraph === 'On-duty authority runs from High Command to Low Command, then to the treating clinician.') {
+                            $paragraph = 'On-duty authority runs from High Command to the treating clinician.';
+                        }
+                    }
+                    unset($paragraph);
+                }
+            }
+            unset($sop);
+            return $sops;
+        });
+    }
+
+    if (is_file(store_path('calendar.json'))) {
+        store_update('calendar.json', static function (array $events): array {
+            foreach ($events as &$event) {
+                $details = (string) ($event['details'] ?? '');
+                if ($details === 'Confirm holiday watch coverage with High and Low Command.') {
+                    $event['details'] = 'Confirm holiday watch coverage with High Command.';
+                }
+                if ($details === 'Low Command night watch assignments.') {
+                    $event['details'] = 'Night watch assignments.';
+                }
+            }
+            unset($event);
+            return $events;
+        });
+    }
+}
+
+function seed_employees(): array
+{
+    $hash = password_hash('samc', PASSWORD_DEFAULT);
+    $rows = [
+        ['HC-1', 'Avery Cole', 'high_command', ''],
+        ['HC-2', 'Morgan Hale', 'high_command', ''],
+        ['ER-1', 'Riley Quinn', 'high_command', 'Chief Medical Officer'],
+        ['ER-2', 'Casey Nguyen', 'high_command', 'Chief Executive Officer'],
+        ['ER-3', 'Jordan Blake', 'high_command', 'Chief Administrative Officer'],
+        ['ER-4', 'Samira Patel', 'high_command', 'Chief Clinical Officer'],
+        ['ER-5', 'Drew Ellis', 'attending_mds', ''],
+        ['ER-6', 'Harper Singh', 'attending_mds', ''],
+        ['ER-7', 'Logan Price', 'attending_mds', ''],
+        ['ER-8', 'Quinn Adler', 'attending_mds', ''],
+        ['ER-122', 'Reese Dalton', 'cna_cadet', ''],
+        ['ER-123', 'Cameron West', 'cna_cadet', ''],
+        ['ER-9', 'Taylor Brooks', 'fellow_mds', 'Fellow MD'],
+        ['ER-10', 'Jamie Ortega', 'fellow_mds', 'Fellow MD'],
+        ['MD-A1', 'Alex Romero', 'attending_mds', ''],
+        ['MD-A2', 'Parker Shah', 'attending_mds', ''],
+        ['ER-41', 'Skyler Bennett', 'physician_assistants', 'Physician Assistant'],
+        ['ER-42', 'Rowan Keene', 'physician_assistants', 'Physician Assistant'],
+        ['ER-60', 'Eden Walsh', 'registered_nurse', 'Registered Nurse'],
+        ['ER-61', 'Finley Cruz', 'registered_nurse', 'Registered Nurse'],
+        ['ER-62', 'Hayden Moss', 'registered_nurse', 'Registered Nurse'],
+        ['ER-120', 'Charlie Dunn', 'cna_cadet', 'CNA'],
+        ['ER-121', 'Emerson Vale', 'cna_cadet', 'CNA'],
+        ['SO-1', 'Sloane Kerr', 'spec_ops', 'Spec Ops Medic'],
+        ['SO-2', 'Remy Holt', 'spec_ops', 'Spec Ops Medic'],
+    ];
+
+    $employees = [];
+    foreach ($rows as $index => $row) {
+        $employees[] = [
+            'id' => $index + 1,
+            'badge' => $row[0],
+            'name' => $row[1],
+            'group' => $row[2],
+            'title' => $row[3],
+            'callsign' => $row[0],
+            'password_hash' => $hash,
+            'active' => true,
+            'is_fto' => in_array($row[3], ['Medical Director', 'Assistant Director', 'Shift Commander', 'Charge Lead', 'ER Supervisor'], true),
+        ];
+    }
+
+    return $employees;
+}
+
+function seed_sops(): array
+{
+    $seed = store_read('sops-seed.json');
+    return is_array($seed) ? $seed : [];
+}
+
+function seed_timeclock(): array
+{
+    return [
+        [
+            'id' => 'tc_seed_1',
+            'employee_id' => 1,
+            'clock_in' => '2026-12-02T07:00:00',
+            'clock_out' => '2026-12-02T15:00:00',
+            'edits' => [],
+        ],
+        [
+            'id' => 'tc_seed_2',
+            'employee_id' => 1,
+            'clock_in' => '2026-12-05T15:00:00',
+            'clock_out' => '2026-12-05T23:00:00',
+            'edits' => [],
+        ],
+        [
+            'id' => 'tc_seed_3',
+            'employee_id' => 1,
+            'clock_in' => '2026-12-12T07:00:00',
+            'clock_out' => '2026-12-12T19:00:00',
+            'edits' => [
+                [
+                    'at' => '2026-12-12T19:20:00',
+                    'reason' => 'Clock-out missed after a late trauma handoff.',
+                    'before' => [
+                        'clock_in' => '2026-12-12T07:00:00',
+                        'clock_out' => null,
+                    ],
+                    'after' => [
+                        'clock_in' => '2026-12-12T07:00:00',
+                        'clock_out' => '2026-12-12T19:00:00',
+                    ],
+                ],
+            ],
+        ],
+    ];
+}
+
+function employees_all(): array
+{
+    return store_read('employees.json');
+}
+
+function employee_by_id(int $id): ?array
+{
+    foreach (employees_all() as $employee) {
+        if ((int) $employee['id'] === $id) {
+            return $employee;
+        }
+    }
+    return null;
+}
+
+function employee_identifier(array $employee): string
+{
+    $callsign = trim((string) ($employee['callsign'] ?? ''));
+    if ($callsign !== '') {
+        return $callsign;
+    }
+    return trim((string) ($employee['badge'] ?? ''));
+}
+
+function employee_by_badge(string $badge): ?array
+{
+    $needle = normalize_roster_callsign($badge);
+    if ($needle === '') {
+        return null;
+    }
+    foreach (employees_all() as $employee) {
+        if (empty($employee['active'])) {
+            continue;
+        }
+        if (normalize_roster_callsign(employee_identifier($employee)) === $needle) {
+            return $employee;
+        }
+    }
+    return null;
+}
+
+function employees_active(): array
+{
+    return array_values(array_filter(
+        employees_all(),
+        static fn(array $employee): bool => !empty($employee['active'])
+    ));
+}
+
+function next_employee_id(array $employees): int
+{
+    $max = 0;
+    foreach ($employees as $employee) {
+        $max = max($max, (int) ($employee['id'] ?? 0));
+    }
+    return $max + 1;
+}
+
+function add_roster_employee(array $fields): array
+{
+    $groups = roster_groups();
+    $name = trim((string) ($fields['name'] ?? ''));
+    $group = (string) ($fields['group'] ?? '');
+    $callsign = normalize_roster_callsign((string) ($fields['callsign'] ?? $fields['badge'] ?? ''));
+    $password = (string) ($fields['password'] ?? '');
+
+    if ($name === '' || $callsign === '') {
+        throw new RuntimeException('Enter a name and callsign.');
+    }
+    if (!isset($groups[$group])) {
+        throw new RuntimeException('Choose a roster group.');
+    }
+    $title = roster_title_for_assignment($group, $callsign);
+    assert_callsign_for_group($callsign, $group);
+    if (strlen($password) < 4) {
+        throw new RuntimeException('Set a password of at least 4 characters.');
+    }
+    $existing = employee_by_badge($callsign);
+    if ($existing) {
+        throw new RuntimeException('That callsign is already on file.');
+    }
+
+    $created = [];
+    store_update('employees.json', static function (array $employees) use ($name, $group, $title, $callsign, $password, &$created): array {
+        $created = [
+            'id' => next_employee_id($employees),
+            'badge' => $callsign,
+            'name' => $name,
+            'group' => $group,
+            'title' => $title,
+            'callsign' => $callsign,
+            'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+            'active' => true,
+            'is_fto' => false,
+        ];
+        $employees[] = $created;
+        return $employees;
+    });
+
+    return $created;
+}
+
+function update_roster_title(int $employeeId, string $title): void
+{
+    throw new RuntimeException('High Command titles are set by callsign and cannot be edited.');
+}
+
+function update_roster_callsign(int $employeeId, string $callsign): void
+{
+    $callsign = normalize_roster_callsign($callsign);
+    if ($callsign === '') {
+        throw new RuntimeException('Enter a callsign.');
+    }
+
+    $target = employee_by_id($employeeId);
+    if (!$target) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+    $current = normalize_roster_callsign(employee_identifier($target));
+    if ($callsign !== $current) {
+        assert_callsign_for_group($callsign, (string) ($target['group'] ?? ''));
+    }
+
+    $existing = employee_by_badge($callsign);
+    if ($existing && (int) $existing['id'] !== $employeeId) {
+        throw new RuntimeException('That callsign is already on file.');
+    }
+
+    $found = false;
+    store_update('employees.json', static function (array $employees) use ($employeeId, $callsign, &$found): array {
+        foreach ($employees as &$employee) {
+            if ((int) $employee['id'] === $employeeId) {
+                $employee['callsign'] = $callsign;
+                $employee['badge'] = $callsign;
+                $employee['title'] = roster_title_for_assignment((string) ($employee['group'] ?? ''), $callsign);
+                $found = true;
+            }
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    if (!$found) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+}
+
+function update_roster_group(int $employeeId, string $group): void
+{
+    $groups = roster_groups();
+    if (!isset($groups[$group])) {
+        throw new RuntimeException('Choose a roster group.');
+    }
+
+    $found = false;
+    store_update('employees.json', static function (array $employees) use ($employeeId, $group, $groups, &$found): array {
+        foreach ($employees as &$employee) {
+            if ((int) $employee['id'] !== $employeeId) {
+                continue;
+            }
+            if ((string) ($employee['group'] ?? '') === $group) {
+                $found = true;
+                continue;
+            }
+            $next = next_callsign_for_group($group, $employees, $employeeId);
+            if ($next === null) {
+                throw new RuntimeException('No open callsign is left in ' . ($groups[$group] ?? $group) . '.');
+            }
+            $employee['group'] = $group;
+            $employee['callsign'] = $next;
+            $employee['badge'] = $next;
+            $employee['title'] = roster_title_for_assignment($group, $next);
+            $found = true;
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    if (!$found) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+}
+
+function set_roster_active(int $employeeId, bool $active): void
+{
+    $found = false;
+    store_update('employees.json', static function (array $employees) use ($employeeId, $active, &$found): array {
+        foreach ($employees as &$employee) {
+            if ((int) $employee['id'] === $employeeId) {
+                $employee['active'] = $active;
+                $found = true;
+            }
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    if (!$found) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+}
+
+function restore_roster_employee(int $employeeId): array
+{
+    $target = employee_by_id($employeeId);
+    if (!$target) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+    if (!empty($target['active'])) {
+        throw new RuntimeException('That staff member is already on the roster.');
+    }
+
+    $group = (string) ($target['group'] ?? '');
+    $next = next_callsign_for_group($group, employees_all(), $employeeId);
+    if ($next === null) {
+        $groups = roster_groups();
+        throw new RuntimeException('No open callsign is left in ' . ($groups[$group] ?? $group) . '.');
+    }
+
+    $restored = [];
+    store_update('employees.json', static function (array $employees) use ($employeeId, $next, &$restored): array {
+        foreach ($employees as &$employee) {
+            if ((int) $employee['id'] !== $employeeId) {
+                continue;
+            }
+            $employee['active'] = true;
+            $employee['callsign'] = $next;
+            $employee['badge'] = $next;
+            $employee['title'] = roster_title_for_assignment((string) ($employee['group'] ?? ''), $next);
+            $restored = $employee;
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    if (!$restored) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+
+    return $restored;
+}
+
+function employee_termination_history(array $employee): array
+{
+    $history = $employee['termination_history'] ?? [];
+    if (!is_array($history)) {
+        $history = [];
+    }
+    if (!$history && trim((string) ($employee['termination_reason'] ?? '')) !== '') {
+        $history[] = [
+            'reason' => (string) $employee['termination_reason'],
+            'removed_at' => $employee['terminated_at'] ?? null,
+            'removed_by' => $employee['terminated_by'] ?? null,
+        ];
+    }
+    return $history;
+}
+
+function employee_latest_termination(array $employee): ?array
+{
+    $history = employee_termination_history($employee);
+    if (!$history) {
+        return null;
+    }
+    $latest = $history[count($history) - 1];
+    return is_array($latest) ? $latest : null;
+}
+
+function roster_removed_name_matches(string $name): array
+{
+    $needle = strtolower(trim($name));
+    if ($needle === '') {
+        return [];
+    }
+    return array_values(array_filter(
+        employees_all(),
+        static fn(array $employee): bool => empty($employee['active'])
+            && strtolower(trim((string) ($employee['name'] ?? ''))) === $needle
+    ));
+}
+
+function remove_roster_employee(int $employeeId, string $reason, int $removedBy): void
+{
+    $reason = trim($reason);
+    if ($reason === '') {
+        throw new RuntimeException('Enter a reason for removing this person from the roster.');
+    }
+    if (mb_strlen($reason) < 5) {
+        throw new RuntimeException('Write a clearer removal reason.');
+    }
+    if (mb_strlen($reason) > 500) {
+        throw new RuntimeException('Keep the removal reason under 500 characters.');
+    }
+
+    $found = false;
+    store_update('employees.json', static function (array $employees) use ($employeeId, $reason, $removedBy, &$found): array {
+        foreach ($employees as &$employee) {
+            if ((int) $employee['id'] !== $employeeId) {
+                continue;
+            }
+            $entry = [
+                'reason' => $reason,
+                'removed_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+                'removed_by' => $removedBy,
+                'last_callsign' => employee_identifier($employee),
+            ];
+            $history = employee_termination_history($employee);
+            $history[] = $entry;
+            $employee['active'] = false;
+            $employee['callsign'] = '';
+            $employee['badge'] = '';
+            $employee['termination_reason'] = $reason;
+            $employee['terminated_at'] = $entry['removed_at'];
+            $employee['terminated_by'] = $removedBy;
+            $employee['termination_history'] = $history;
+            $found = true;
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    if (!$found) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+}
+
+function format_termination_summary(?array $termination): string
+{
+    if ($termination === null) {
+        return 'No reason recorded';
+    }
+    $reason = trim((string) ($termination['reason'] ?? ''));
+    if ($reason === '') {
+        return 'No reason recorded';
+    }
+    $parts = [$reason];
+    $removedAt = (string) ($termination['removed_at'] ?? '');
+    if ($removedAt !== '') {
+        $parts[] = format_psych_safe_datetime($removedAt);
+    }
+    $removedBy = employee_by_id((int) ($termination['removed_by'] ?? 0));
+    if ($removedBy) {
+        $removedByCallsign = employee_identifier($removedBy);
+        $parts[] = 'Removed by ' . $removedBy['name'] . ($removedByCallsign !== '' ? ' · ' . $removedByCallsign : '');
+    }
+    return implode(' · ', $parts);
+}
+
+function format_psych_safe_datetime(string $value): string
+{
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
+    return $parsed->format('D, M j · g:i A');
+}
+
+function sop_media_dir(): string
+{
+    return STORAGE_PATH . DIRECTORY_SEPARATOR . 'sop-media';
+}
+
+function sop_media_filename(string $file): string
+{
+    $file = basename(str_replace('\\', '/', $file));
+    if (!preg_match('/^[A-Za-z0-9._-]+$/', $file)) {
+        return '';
+    }
+    return $file;
+}
+
+function sop_media_path(string $file): ?string
+{
+    $file = sop_media_filename($file);
+    if ($file === '') {
+        return null;
+    }
+    $path = sop_media_dir() . DIRECTORY_SEPARATOR . $file;
+    return is_file($path) ? $path : null;
+}
+
+function sop_media_url(string $file): string
+{
+    $file = sop_media_filename($file);
+    return $file === '' ? '' : 'sop-media.php?f=' . rawurlencode($file);
+}
+
+function sop_normalize_list_items(array $items): array
+{
+    $normalized = [];
+    foreach ($items as $item) {
+        if (is_array($item)) {
+            $text = trim((string) ($item['text'] ?? ''));
+            $level = (int) ($item['level'] ?? 0);
+        } else {
+            $text = trim((string) $item);
+            $level = 0;
+        }
+        if ($text === '') {
+            continue;
+        }
+        $normalized[] = [
+            'text' => $text,
+            'level' => $level > 0 ? 1 : 0,
+        ];
+    }
+    return $normalized;
+}
+
+function sop_normalize_blocks(array $blocks): array
+{
+    $normalized = [];
+    foreach ($blocks as $block) {
+        if (!is_array($block)) {
+            continue;
+        }
+        $type = (string) ($block['type'] ?? '');
+        if ($type === 'p' || $type === 'h3' || $type === 'h4') {
+            $text = trim((string) ($block['text'] ?? ''));
+            if ($text !== '') {
+                $normalized[] = ['type' => $type, 'text' => $text];
+            }
+            continue;
+        }
+        if ($type === 'ul') {
+            $items = sop_normalize_list_items(is_array($block['items'] ?? null) ? $block['items'] : []);
+            if ($items) {
+                $normalized[] = ['type' => 'ul', 'items' => $items];
+            }
+            continue;
+        }
+        if ($type === 'table') {
+            $headers = [];
+            foreach ($block['headers'] ?? [] as $header) {
+                $headers[] = trim((string) $header);
+            }
+            $rows = [];
+            foreach ($block['rows'] ?? [] as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $cells = [];
+                foreach ($row as $cell) {
+                    $cells[] = trim((string) $cell);
+                }
+                if (array_filter($cells, static fn(string $cell): bool => $cell !== '')) {
+                    $rows[] = $cells;
+                }
+            }
+            if ($headers || $rows) {
+                $normalized[] = ['type' => 'table', 'headers' => $headers, 'rows' => $rows];
+            }
+            continue;
+        }
+        if ($type === 'image') {
+            $file = sop_media_filename((string) ($block['file'] ?? ''));
+            if ($file === '' || sop_media_path($file) === null) {
+                continue;
+            }
+            $normalized[] = [
+                'type' => 'image',
+                'file' => $file,
+                'alt' => trim((string) ($block['alt'] ?? '')),
+                'caption' => trim((string) ($block['caption'] ?? '')),
+            ];
+        }
+    }
+    return $normalized;
+}
+
+function sop_blocks(array $sop): array
+{
+    if (!empty($sop['blocks']) && is_array($sop['blocks'])) {
+        return sop_normalize_blocks($sop['blocks']);
+    }
+
+    $blocks = [];
+    foreach ($sop['body'] ?? [] as $paragraph) {
+        $text = trim((string) $paragraph);
+        if ($text !== '') {
+            $blocks[] = ['type' => 'p', 'text' => $text];
+        }
+    }
+    $items = sop_normalize_list_items(is_array($sop['list'] ?? null) ? $sop['list'] : []);
+    if ($items) {
+        $blocks[] = ['type' => 'ul', 'items' => $items];
+    }
+    return $blocks;
+}
+
+function sop_normalize(array $sop): array
+{
+    $sop['blocks'] = sop_blocks($sop);
+    return $sop;
+}
+
+function sops_all(): array
+{
+    return array_map('sop_normalize', store_read('sops.json'));
+}
+
+function sop_by_id(string $id): ?array
+{
+    foreach (sops_all() as $sop) {
+        if ((string) ($sop['id'] ?? '') === $id) {
+            return $sop;
+        }
+    }
+    return null;
+}
+
+function sop_block_texts(array $block): array
+{
+    $type = (string) ($block['type'] ?? '');
+    if ($type === 'p' || $type === 'h3' || $type === 'h4') {
+        return [trim((string) ($block['text'] ?? ''))];
+    }
+    if ($type === 'ul') {
+        $parts = [];
+        foreach ($block['items'] ?? [] as $item) {
+            $parts[] = trim((string) (is_array($item) ? ($item['text'] ?? '') : $item));
+        }
+        return $parts;
+    }
+    if ($type === 'table') {
+        $parts = [];
+        foreach ($block['headers'] ?? [] as $header) {
+            $parts[] = trim((string) $header);
+        }
+        foreach ($block['rows'] ?? [] as $row) {
+            foreach (is_array($row) ? $row : [] as $cell) {
+                $parts[] = trim((string) $cell);
+            }
+        }
+        return $parts;
+    }
+    if ($type === 'image') {
+        return [
+            trim((string) ($block['alt'] ?? '')),
+            trim((string) ($block['caption'] ?? '')),
+        ];
+    }
+    return [];
+}
+
+function sop_plain_text(array $sop): string
+{
+    $parts = [(string) ($sop['chapter'] ?? ''), (string) ($sop['title'] ?? '')];
+    foreach (sop_blocks($sop) as $block) {
+        foreach (sop_block_texts($block) as $part) {
+            $parts[] = $part;
+        }
+    }
+
+    return trim(implode(' ', array_filter($parts, static fn(string $part): bool => trim($part) !== '')));
+}
+
+function sop_contains(string $haystack, string $needle): bool
+{
+    if ($needle === '') {
+        return true;
+    }
+    if (function_exists('mb_stripos')) {
+        return mb_stripos($haystack, $needle) !== false;
+    }
+
+    return stripos($haystack, $needle) !== false;
+}
+
+function sop_matches_query(array $sop, string $query): bool
+{
+    $query = trim($query);
+    if ($query === '') {
+        return true;
+    }
+
+    return sop_contains(sop_plain_text($sop), $query);
+}
+
+function sop_match_excerpt(array $sop, string $query): string
+{
+    $query = trim($query);
+    if ($query === '') {
+        return '';
+    }
+
+    $chunks = [];
+    foreach (sop_blocks($sop) as $block) {
+        foreach (sop_block_texts($block) as $part) {
+            $chunk = trim($part);
+            if ($chunk !== '') {
+                $chunks[] = $chunk;
+            }
+        }
+    }
+
+    $source = '';
+    foreach ($chunks as $chunk) {
+        if (sop_contains($chunk, $query)) {
+            $source = $chunk;
+            break;
+        }
+    }
+    if ($source === '') {
+        return '';
+    }
+
+    $lengthFn = function_exists('mb_strlen') ? 'mb_strlen' : 'strlen';
+    $posFn = function_exists('mb_stripos') ? 'mb_stripos' : 'stripos';
+    $subFn = function_exists('mb_substr') ? 'mb_substr' : 'substr';
+    $pos = $posFn($source, $query);
+    if ($pos === false) {
+        return $source;
+    }
+
+    $start = max(0, $pos - 28);
+    $excerpt = $subFn($source, $start, $lengthFn($query) + 56);
+    if ($start > 0) {
+        $excerpt = '…' . ltrim($excerpt);
+    }
+    if ($start + $lengthFn($query) + 56 < $lengthFn($source)) {
+        $excerpt = rtrim($excerpt) . '…';
+    }
+
+    return $excerpt;
+}
+
+function sop_highlight(string $text, string $query): string
+{
+    $safe = h($text);
+    $query = trim($query);
+    if ($query === '') {
+        return $safe;
+    }
+
+    $highlighted = preg_replace(
+        '/' . preg_quote(h($query), '/') . '/iu',
+        '<mark class="sop-hit">$0</mark>',
+        $safe
+    );
+
+    return is_string($highlighted) ? $highlighted : $safe;
+}
+
+function sop_page_url(int $page, string $query = ''): string
+{
+    $params = ['p' => max(1, $page)];
+    $query = trim($query);
+    if ($query !== '') {
+        $params['q'] = $query;
+    }
+
+    return 'sops.php?' . http_build_query($params);
+}
+
+function sop_render_blocks(array $blocks, string $query = ''): void
+{
+    foreach ($blocks as $block) {
+        $type = (string) ($block['type'] ?? '');
+        if ($type === 'p') {
+            echo '<p>' . sop_highlight((string) ($block['text'] ?? ''), $query) . '</p>';
+            continue;
+        }
+        if ($type === 'h3' || $type === 'h4') {
+            echo '<' . $type . ' class="sop-subhead">' . sop_highlight((string) ($block['text'] ?? ''), $query) . '</' . $type . '>';
+            continue;
+        }
+        if ($type === 'ul') {
+            echo '<ul class="list">';
+            foreach ($block['items'] ?? [] as $item) {
+                $text = is_array($item) ? (string) ($item['text'] ?? '') : (string) $item;
+                $level = is_array($item) ? (int) ($item['level'] ?? 0) : 0;
+                echo '<li' . ($level > 0 ? ' class="sop-subitem"' : '') . '>' . sop_highlight($text, $query) . '</li>';
+            }
+            echo '</ul>';
+            continue;
+        }
+        if ($type === 'table') {
+            echo '<div class="sop-table-wrap"><table class="sop-table">';
+            $headers = $block['headers'] ?? [];
+            if ($headers) {
+                echo '<thead><tr>';
+                foreach ($headers as $header) {
+                    echo '<th>' . sop_highlight((string) $header, $query) . '</th>';
+                }
+                echo '</tr></thead>';
+            }
+            echo '<tbody>';
+            foreach ($block['rows'] ?? [] as $row) {
+                echo '<tr>';
+                foreach (is_array($row) ? $row : [] as $cell) {
+                    echo '<td>' . sop_highlight((string) $cell, $query) . '</td>';
+                }
+                echo '</tr>';
+            }
+            echo '</tbody></table></div>';
+            continue;
+        }
+        if ($type === 'image') {
+            $file = (string) ($block['file'] ?? '');
+            $url = sop_media_url($file);
+            if ($url === '') {
+                continue;
+            }
+            $alt = (string) ($block['alt'] ?? '');
+            $caption = (string) ($block['caption'] ?? '');
+            echo '<figure class="sop-figure">';
+            echo '<img src="' . h($url) . '" alt="' . h($alt !== '' ? $alt : $caption) . '">';
+            if ($caption !== '') {
+                echo '<figcaption>' . sop_highlight($caption, $query) . '</figcaption>';
+            }
+            echo '</figure>';
+        }
+    }
+}
+
+function sop_render_editor_blocks(array $blocks): void
+{
+    foreach ($blocks as $block) {
+        $type = (string) ($block['type'] ?? '');
+        if ($type === 'p') {
+            echo '<p contenteditable="true" data-sop-block="p" data-placeholder="Write a paragraph">' . h((string) ($block['text'] ?? '')) . '</p>';
+            continue;
+        }
+        if ($type === 'h3' || $type === 'h4') {
+            echo '<' . $type . ' class="sop-subhead" contenteditable="true" data-sop-block="' . h($type) . '" data-placeholder="Heading">' . h((string) ($block['text'] ?? '')) . '</' . $type . '>';
+            continue;
+        }
+        if ($type === 'ul') {
+            echo '<ul class="list sop-editor-list" data-sop-block="ul">';
+            foreach ($block['items'] ?? [] as $item) {
+                $text = is_array($item) ? (string) ($item['text'] ?? '') : (string) $item;
+                $level = is_array($item) ? (int) ($item['level'] ?? 0) : 0;
+                echo '<li' . ($level > 0 ? ' class="sop-subitem"' : '') . '><span contenteditable="true" data-placeholder="Bullet point">' . h($text) . '</span></li>';
+            }
+            echo '</ul>';
+            continue;
+        }
+        if ($type === 'table') {
+            echo '<div class="sop-table-wrap" data-sop-block="table"><table class="sop-table">';
+            $headers = $block['headers'] ?? [];
+            if ($headers) {
+                echo '<thead><tr>';
+                foreach ($headers as $header) {
+                    echo '<th contenteditable="true">' . h((string) $header) . '</th>';
+                }
+                echo '</tr></thead>';
+            }
+            echo '<tbody>';
+            foreach ($block['rows'] ?? [] as $row) {
+                echo '<tr>';
+                foreach (is_array($row) ? $row : [] as $cell) {
+                    echo '<td contenteditable="true">' . h((string) $cell) . '</td>';
+                }
+                echo '</tr>';
+            }
+            echo '</tbody></table></div>';
+            continue;
+        }
+        if ($type === 'image') {
+            $file = (string) ($block['file'] ?? '');
+            $url = sop_media_url($file);
+            if ($url === '') {
+                continue;
+            }
+            $alt = (string) ($block['alt'] ?? '');
+            $caption = (string) ($block['caption'] ?? '');
+            echo '<figure class="sop-figure" data-sop-block="image" data-file="' . h($file) . '" data-alt="' . h($alt) . '">';
+            echo '<img src="' . h($url) . '" alt="' . h($alt !== '' ? $alt : $caption) . '">';
+            echo '<figcaption contenteditable="true" data-placeholder="Image caption">' . h($caption) . '</figcaption>';
+            echo '<button class="btn btn-secondary sop-image-remove" type="button" data-sop-remove-image>Remove image</button>';
+            echo '</figure>';
+        }
+    }
+}
+
+function sop_lines_from_text(string $text): array
+{
+    $lines = preg_split("/\r\n|\n|\r/", $text) ?: [];
+    $items = [];
+    foreach ($lines as $line) {
+        $line = trim($line);
+        if ($line !== '') {
+            $items[] = $line;
+        }
+    }
+    return $items;
+}
+
+function sop_paragraphs_from_text(string $text): array
+{
+    $chunks = preg_split("/\n\s*\n/", str_replace("\r\n", "\n", $text)) ?: [];
+    $paragraphs = [];
+    foreach ($chunks as $chunk) {
+        $chunk = trim(preg_replace("/\s+/", " ", $chunk) ?? '');
+        if ($chunk !== '') {
+            $paragraphs[] = $chunk;
+        }
+    }
+    return $paragraphs;
+}
+
+function sop_blocks_from_input(array $fields): array
+{
+    $raw = (string) ($fields['blocks'] ?? '');
+    if ($raw !== '') {
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            throw new RuntimeException('The SOP section content could not be read.');
+        }
+        return sop_normalize_blocks($decoded);
+    }
+
+    return sop_blocks([
+        'body' => sop_paragraphs_from_text((string) ($fields['body'] ?? '')),
+        'list' => sop_lines_from_text((string) ($fields['list'] ?? '')),
+    ]);
+}
+
+function sop_fields_from_input(array $fields): array
+{
+    $chapter = trim((string) ($fields['chapter'] ?? ''));
+    $title = trim((string) ($fields['title'] ?? ''));
+    $blocks = sop_blocks_from_input($fields);
+
+    if ($chapter === '' || $title === '') {
+        throw new RuntimeException('Enter a chapter and title.');
+    }
+    if (!$blocks) {
+        throw new RuntimeException('Add at least one paragraph, list, table, or image.');
+    }
+
+    return [
+        'chapter' => $chapter,
+        'title' => $title,
+        'blocks' => $blocks,
+    ];
+}
+
+function save_sop_image(array $file): array
+{
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
+        throw new RuntimeException('That image is larger than the 2 MB upload limit.');
+    }
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('The image could not be uploaded.');
+    }
+
+    $tmp = (string) ($file['tmp_name'] ?? '');
+    if ($tmp === '' || !is_uploaded_file($tmp)) {
+        throw new RuntimeException('The image could not be uploaded.');
+    }
+
+    $info = @getimagesize($tmp);
+    if ($info === false) {
+        throw new RuntimeException('Upload a PNG, JPG, GIF, or WEBP image.');
+    }
+
+    $mime = (string) ($info['mime'] ?? '');
+    $extensions = [
+        'image/png' => 'png',
+        'image/jpeg' => 'jpg',
+        'image/gif' => 'gif',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($extensions[$mime])) {
+        throw new RuntimeException('Upload a PNG, JPG, GIF, or WEBP image.');
+    }
+
+    $dir = sop_media_dir();
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+        throw new RuntimeException('The SOP image folder could not be created.');
+    }
+
+    $name = 'sop-' . bin2hex(random_bytes(8)) . '.' . $extensions[$mime];
+    $dest = $dir . DIRECTORY_SEPARATOR . $name;
+    if (!move_uploaded_file($tmp, $dest)) {
+        throw new RuntimeException('The image could not be saved.');
+    }
+
+    return [
+        'file' => $name,
+        'url' => sop_media_url($name),
+        'alt' => pathinfo((string) ($file['name'] ?? 'SOP image'), PATHINFO_FILENAME),
+    ];
+}
+
+function next_sop_id(array $sops, string $title): string
+{
+    $base = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', $title) ?? '', '-'));
+    if ($base === '') {
+        $base = 'section';
+    }
+    $id = $base;
+    $suffix = 2;
+    $used = [];
+    foreach ($sops as $sop) {
+        $used[(string) ($sop['id'] ?? '')] = true;
+    }
+    while (isset($used[$id])) {
+        $id = $base . '-' . $suffix;
+        $suffix++;
+    }
+    return $id;
+}
+
+function add_sop_section(array $fields): array
+{
+    $created = [];
+    store_update('sops.json', static function (array $sops) use ($fields, &$created): array {
+        $created = sop_fields_from_input($fields);
+        $created['id'] = next_sop_id($sops, $created['title']);
+        $sops[] = $created;
+        return $sops;
+    });
+    return sop_normalize($created);
+}
+
+function update_sop_section(string $id, array $fields): void
+{
+    $found = false;
+    store_update('sops.json', static function (array $sops) use ($id, $fields, &$found): array {
+        foreach ($sops as &$sop) {
+            if ((string) ($sop['id'] ?? '') !== $id) {
+                continue;
+            }
+            $updated = sop_fields_from_input($fields);
+            $updated['id'] = $id;
+            $sop = $updated;
+            $found = true;
+        }
+        unset($sop);
+        return $sops;
+    });
+    if (!$found) {
+        throw new RuntimeException('That SOP section could not be found.');
+    }
+}
+
+function delete_sop_section(string $id): void
+{
+    $found = false;
+    store_update('sops.json', static function (array $sops) use ($id, &$found): array {
+        $kept = [];
+        foreach ($sops as $sop) {
+            if ((string) ($sop['id'] ?? '') === $id) {
+                $found = true;
+                continue;
+            }
+            $kept[] = $sop;
+        }
+        return $kept;
+    });
+    if (!$found) {
+        throw new RuntimeException('That SOP section could not be found.');
+    }
+}
+
+function timeclock_all(): array
+{
+    return store_read('timeclock.json');
+}
+
+function timeclock_for_employee(int $employeeId): array
+{
+    return array_values(array_filter(
+        timeclock_all(),
+        static fn(array $entry): bool => (int) $entry['employee_id'] === $employeeId
+    ));
+}
+
+function open_punch(int $employeeId): ?array
+{
+    foreach (timeclock_for_employee($employeeId) as $entry) {
+        if (empty($entry['clock_out'])) {
+            return $entry;
+        }
+    }
+    return null;
+}
+
+function on_duty_ids(): array
+{
+    $ids = [];
+    foreach (timeclock_all() as $entry) {
+        if (empty($entry['clock_out'])) {
+            $ids[(int) $entry['employee_id']] = true;
+        }
+    }
+    return $ids;
+}
+
+function parse_local_datetime(string $value): ?DateTimeImmutable
+{
+    $value = trim($value);
+    if ($value === '') {
+        return null;
+    }
+
+    $formats = ['Y-m-d\TH:i', 'Y-m-d H:i:s', 'Y-m-d\TH:i:s'];
+    foreach ($formats as $format) {
+        $parsed = DateTimeImmutable::createFromFormat($format, $value);
+        if ($parsed instanceof DateTimeImmutable) {
+            return $parsed;
+        }
+    }
+
+    return null;
+}
+
+function format_stamp(?string $value): string
+{
+    if (!$value) {
+        return '—';
+    }
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
+    return $parsed->format('M j, Y g:i A');
+}
+
+function format_day(?string $value): string
+{
+    if (!$value) {
+        return '—';
+    }
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
+    return $parsed->format('D, M j');
+}
+
+function format_clock(?string $value): string
+{
+    if (!$value) {
+        return '—';
+    }
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
+    return $parsed->format('g:i A');
+}
+
+function fto_tracks(): array
+{
+    return [
+        'fto' => 'FTO',
+        'surgeon' => 'Surgeon',
+        'psych' => 'Psych',
+        'mountain_rescue' => 'Mountain Rescue',
+        'dive' => 'Dive Certification',
+        'flight' => 'Flight Certification',
+    ];
+}
+
+function seed_track_tasks(): array
+{
+    return [
+        'fto' => [
+            'radio' => 'Demonstrate radio procedure and callsign use',
+            'command' => 'Explain chain of command on a live watch',
+            'teach' => 'Teach one skill to a trainee under observation',
+            'evaluate' => 'Complete a trainee evaluation with an FTO',
+            'lead' => 'Lead a bay or scene handoff',
+            'document' => 'Write a training note for the FTO file',
+        ],
+        'surgeon' => [
+            'sterile' => 'Set and maintain a sterile field',
+            'preop' => 'Complete the pre-op checklist',
+            'instruments' => 'Identify and pass required instruments',
+            'assist' => 'Assist a supervised procedure',
+            'handoff' => 'Give a post-op handoff to recovery staff',
+            'document' => 'Document the case in the surgical record',
+        ],
+        'psych' => [
+            'intake' => 'Complete a psychiatric intake',
+            'assess' => 'Document a mental status assessment',
+            'conditions' => 'Record current conditions on the patient chart',
+            'session' => 'Conduct a supervised psych session',
+            'notes' => 'Write a provider note the chart can keep',
+            'privacy' => 'Demonstrate psych confidentiality standards',
+        ],
+        'mountain_rescue' => [
+            'terrain' => 'Assess terrain and route hazards',
+            'package' => 'Package a patient for mountain movement',
+            'anchors' => 'Demonstrate approved anchor and rope awareness',
+            'radio' => 'Maintain radio contact from remote terrain',
+            'move' => 'Move a patient across uneven ground',
+            'handoff' => 'Hand off to the receiving unit',
+        ],
+        'dive' => [
+            'gear' => 'Complete a dive equipment check',
+            'plan' => 'Brief the dive plan and abort signals',
+            'dive' => 'Complete a supervised certification dive',
+            'emergency' => 'Demonstrate emergency ascent procedure',
+            'post' => 'Complete the post-dive check',
+            'log' => 'Write the dive log',
+        ],
+        'flight' => [
+            'brief' => 'Complete the aircraft safety briefing',
+            'load' => 'Load and secure a patient for flight',
+            'monitor' => 'Monitor a patient during flight',
+            'radio' => 'Communicate with the flight crew',
+            'handoff' => 'Complete the landing handoff',
+            'record' => 'Write the flight medical record',
+        ],
+    ];
+}
+
+function fto_checklist(string $track): array
+{
+    $lists = store_read('tracks.json');
+    $items = $lists[$track] ?? [];
+    return is_array($items) ? $items : [];
+}
+
+function employee_is_command(array $employee): bool
+{
+    return ($employee['group'] ?? '') === 'high_command';
+}
+
+function employee_is_high_command(array $employee): bool
+{
+    return ($employee['group'] ?? '') === 'high_command';
+}
+
+function employee_is_fto(array $employee): bool
+{
+    return !empty($employee['is_fto']);
+}
+
+function fto_applications(): array
+{
+    return store_read('fto.json');
+}
+
+function fto_application_by_id(string $id): ?array
+{
+    foreach (fto_applications() as $application) {
+        if (($application['id'] ?? '') === $id) {
+            return $application;
+        }
+    }
+    return null;
+}
+
+function fto_applications_for_employee(int $employeeId): array
+{
+    return array_values(array_filter(
+        fto_applications(),
+        static fn(array $application): bool => (int) ($application['employee_id'] ?? 0) === $employeeId
+    ));
+}
+
+function fto_active_application(int $employeeId, string $track): ?array
+{
+    foreach (fto_applications_for_employee($employeeId) as $application) {
+        if (($application['track'] ?? '') === $track && ($application['status'] ?? '') !== 'withdrawn') {
+            return $application;
+        }
+    }
+    return null;
+}
+
+function employee_certification_map(array $employee): array
+{
+    $tracks = fto_tracks();
+    $held = [];
+
+    if (!empty($employee['is_fto'])) {
+        $held['fto'] = true;
+    }
+
+    foreach (($employee['certs'] ?? []) as $track) {
+        if (isset($tracks[$track])) {
+            $held[$track] = true;
+        }
+    }
+
+    foreach (fto_applications_for_employee((int) $employee['id']) as $application) {
+        if (($application['status'] ?? '') === 'withdrawn') {
+            continue;
+        }
+        $progress = fto_progress($application);
+        $track = (string) ($application['track'] ?? '');
+        if ((($application['status'] ?? '') === 'complete' || $progress['complete']) && isset($tracks[$track])) {
+            $held[$track] = true;
+        }
+    }
+
+    $certs = [];
+    foreach ($tracks as $track => $label) {
+        if (!empty($held[$track])) {
+            $certs[$track] = $label;
+        }
+    }
+
+    return $certs;
+}
+
+function employee_certifications(array $employee): array
+{
+    return array_values(employee_certification_map($employee));
+}
+
+function roster_certification_label(string $track, string $label): string
+{
+    return match ($track) {
+        'mountain_rescue' => 'Mountain',
+        'dive' => 'Dive',
+        'flight' => 'Flight',
+        default => $label,
+    };
+}
+
+function roster_certification_is_specialty(string $track): bool
+{
+    return in_array($track, ['mountain_rescue', 'dive', 'flight'], true);
+}
+
+function employee_has_certification(array $employee, string $track): bool
+{
+    $tracks = fto_tracks();
+    if (!isset($tracks[$track])) {
+        return false;
+    }
+    return in_array($tracks[$track], employee_certifications($employee), true);
+}
+
+function grant_certification(int $employeeId, string $track): void
+{
+    $tracks = fto_tracks();
+    if (!isset($tracks[$track])) {
+        throw new RuntimeException('Unknown track or certification.');
+    }
+
+    store_update('employees.json', static function (array $employees) use ($employeeId, $track): array {
+        foreach ($employees as &$employee) {
+            if ((int) $employee['id'] !== $employeeId) {
+                continue;
+            }
+            $certs = $employee['certs'] ?? [];
+            if (!in_array($track, $certs, true)) {
+                $certs[] = $track;
+            }
+            $employee['certs'] = array_values($certs);
+            if ($track === 'fto') {
+                $employee['is_fto'] = true;
+            }
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    store_update('fto.json', static function (array $applications) use ($employeeId, $track): array {
+        foreach ($applications as &$application) {
+            if ((int) ($application['employee_id'] ?? 0) === $employeeId && ($application['track'] ?? '') === $track && ($application['status'] ?? '') !== 'withdrawn') {
+                $application['status'] = 'complete';
+            }
+        }
+        unset($application);
+        return $applications;
+    });
+}
+
+function revoke_certification(int $employeeId, string $track): void
+{
+    $tracks = fto_tracks();
+    if (!isset($tracks[$track])) {
+        throw new RuntimeException('Unknown track or certification.');
+    }
+
+    store_update('employees.json', static function (array $employees) use ($employeeId, $track): array {
+        foreach ($employees as &$employee) {
+            if ((int) $employee['id'] !== $employeeId) {
+                continue;
+            }
+            $employee['certs'] = array_values(array_filter(
+                $employee['certs'] ?? [],
+                static fn($item): bool => $item !== $track
+            ));
+            if ($track === 'fto') {
+                $employee['is_fto'] = false;
+            }
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    store_update('fto.json', static function (array $applications) use ($employeeId, $track): array {
+        foreach ($applications as &$application) {
+            if ((int) ($application['employee_id'] ?? 0) === $employeeId && ($application['track'] ?? '') === $track) {
+                $application['status'] = 'withdrawn';
+            }
+        }
+        unset($application);
+        return $applications;
+    });
+}
+
+function month_hours_report(string $monthKey): array
+{
+    $groups = roster_groups();
+    $rows = [];
+
+    foreach (employees_all() as $employee) {
+        if (empty($employee['active'])) {
+            continue;
+        }
+
+        $hours = 0.0;
+        $punches = 0;
+        foreach (timeclock_for_employee((int) $employee['id']) as $entry) {
+            if (!str_starts_with((string) ($entry['clock_in'] ?? ''), $monthKey)) {
+                continue;
+            }
+            $hours += hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
+            $punches++;
+        }
+
+        $rows[] = [
+            'id' => (int) $employee['id'],
+            'name' => $employee['name'],
+            'badge' => employee_identifier($employee),
+            'group' => $groups[$employee['group']] ?? $employee['group'],
+            'callsign' => employee_identifier($employee),
+            'punches' => $punches,
+            'hours' => round($hours, 2),
+        ];
+    }
+
+    usort($rows, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
+    return $rows;
+}
+
+function fto_progress(array $application): array
+{
+    $items = fto_checklist((string) ($application['track'] ?? ''));
+    $signoffs = $application['signoffs'] ?? [];
+    $done = 0;
+    foreach (array_keys($items) as $key) {
+        if (!empty($signoffs[$key]['signed_by'])) {
+            $done++;
+        }
+    }
+    $total = count($items);
+    return [
+        'done' => $done,
+        'total' => $total,
+        'complete' => $total > 0 && $done === $total,
+    ];
+}
+
+function seed_calendar(): array
+{
+    return [
+        [
+            'id' => 'cal_seed_1',
+            'type' => 'meeting',
+            'title' => 'High Command briefing',
+            'date' => '2026-12-19',
+            'start' => '07:30',
+            'end' => '08:00',
+            'location' => 'Command office',
+            'details' => 'Watch priorities, staffing, and open trauma follow-up.',
+            'created_by' => 1,
+            'created_at' => '2026-12-18T16:00:00',
+        ],
+        [
+            'id' => 'cal_seed_2',
+            'type' => 'event',
+            'title' => 'FTO skills night',
+            'date' => '2026-12-22',
+            'start' => '18:00',
+            'end' => '20:00',
+            'location' => 'Training bay',
+            'details' => 'Open demonstration block for FTO, Surgeon, and specialty tracks.',
+            'created_by' => 11,
+            'created_at' => '2026-12-18T16:10:00',
+        ],
+        [
+            'id' => 'cal_seed_3',
+            'type' => 'meeting',
+            'title' => 'Holiday coverage huddle',
+            'date' => '2026-12-24',
+            'start' => '15:00',
+            'end' => '15:30',
+            'location' => 'ER board',
+            'details' => 'Confirm holiday watch coverage with High Command.',
+            'created_by' => 3,
+            'created_at' => '2026-12-18T16:20:00',
+        ],
+    ];
+}
+
+function calendar_all(): array
+{
+    return store_read('calendar.json');
+}
+
+function calendar_for_month(string $monthKey): array
+{
+    $events = array_values(array_filter(
+        calendar_all(),
+        static fn(array $event): bool => str_starts_with((string) ($event['date'] ?? ''), $monthKey)
+    ));
+
+    usort($events, static function (array $a, array $b): int {
+        $byDate = strcmp((string) ($a['date'] ?? ''), (string) ($b['date'] ?? ''));
+        if ($byDate !== 0) {
+            return $byDate;
+        }
+        return strcmp((string) ($a['start'] ?? ''), (string) ($b['start'] ?? ''));
+    });
+
+    return $events;
+}
+
+function calendar_by_date(array $events): array
+{
+    $grouped = [];
+    foreach ($events as $event) {
+        $grouped[(string) ($event['date'] ?? '')][] = $event;
+    }
+    return $grouped;
+}
+
+function format_event_time(?string $start, ?string $end): string
+{
+    if (!$start) {
+        return 'All day';
+    }
+    $from = DateTimeImmutable::createFromFormat('H:i', $start);
+    $label = $from instanceof DateTimeImmutable ? $from->format('g:i A') : $start;
+    if ($end) {
+        $to = DateTimeImmutable::createFromFormat('H:i', $end);
+        $label .= ' – ' . ($to instanceof DateTimeImmutable ? $to->format('g:i A') : $end);
+    }
+    return $label;
+}
+
+function hours_between(?string $start, ?string $end): float
+{
+    if (!$start) {
+        return 0.0;
+    }
+    $from = parse_local_datetime($start) ?? new DateTimeImmutable($start);
+    $to = $end
+        ? (parse_local_datetime($end) ?? new DateTimeImmutable($end))
+        : new DateTimeImmutable('now');
+    $seconds = max(0, $to->getTimestamp() - $from->getTimestamp());
+    return round($seconds / 3600, 2);
+}
+
+function seed_psych(): array
+{
+    return [
+        'patients' => [
+            [
+                'id' => 1,
+                'name' => 'Jordan Hale',
+                'username' => 'PT-1',
+                'password_hash' => password_hash('samc', PASSWORD_DEFAULT),
+                'provider_id' => null,
+                'conditions' => [],
+                'active' => true,
+                'created_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+            ],
+        ],
+        'notes' => [],
+        'appointments' => [],
+    ];
+}

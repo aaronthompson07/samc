@@ -1,0 +1,8 @@
+# Local secrets and live portal data
+storage/ai.json
+storage/employees.json
+storage/timeclock.json
+storage/psych.json
+storage/fto.json
+storage/calendar.json
+storage/sops.json

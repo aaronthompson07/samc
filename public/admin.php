@@ -1,0 +1,746 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/includes/bootstrap.php';
+$user = require_command();
+$flash = '';
+$error = '';
+if (!empty($_SESSION['admin_flash'])) {
+    $flash = (string) $_SESSION['admin_flash'];
+    unset($_SESSION['admin_flash']);
+}
+$tracks = fto_tracks();
+$section = (string) ($_GET['section'] ?? 'tasks');
+if (!in_array($section, ['tasks', 'hours', 'certs', 'roster', 'sops', 'ai'], true)) {
+    $section = 'tasks';
+}
+$isHighCommand = employee_is_high_command($user);
+if (in_array($section, ['sops', 'ai'], true) && !$isHighCommand) {
+    $section = 'tasks';
+}
+$sopId = (string) ($_GET['id'] ?? '');
+$editingSop = $sopId !== '' ? sop_by_id($sopId) : null;
+$groups = roster_groups();
+$rosterAnchor = '';
+
+$track = (string) ($_GET['track'] ?? 'fto');
+if (!isset($tracks[$track])) {
+    $track = 'fto';
+}
+
+$year = (int) ($_GET['year'] ?? date('Y'));
+$month = (int) ($_GET['month'] ?? date('n'));
+if ($year < 2020 || $year > 2100) {
+    $year = (int) date('Y');
+}
+if ($month < 1 || $month > 12) {
+    $month = (int) date('n');
+}
+$monthKey = sprintf('%04d-%02d', $year, $month);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $action = (string) ($_POST['action'] ?? '');
+
+    if ($action === 'upload_sop_image') {
+        header('Content-Type: application/json; charset=UTF-8');
+        try {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can change the SOP book.');
+            }
+            $saved = save_sop_image($_FILES['image'] ?? []);
+            echo json_encode(['ok' => true] + $saved, JSON_UNESCAPED_SLASHES);
+        } catch (RuntimeException $exception) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'error' => $exception->getMessage()], JSON_UNESCAPED_SLASHES);
+        }
+        exit;
+    }
+
+    try {
+        if ($action === 'add_task') {
+            $track = (string) ($_POST['track'] ?? '');
+            $section = 'tasks';
+            $label = trim((string) ($_POST['label'] ?? ''));
+            if (!isset($tracks[$track])) {
+                throw new RuntimeException('Choose a valid track.');
+            }
+            if ($label === '') {
+                throw new RuntimeException('Enter a task name.');
+            }
+            store_update('tracks.json', static function (array $lists) use ($track, $label): array {
+                $lists[$track] = $lists[$track] ?? [];
+                $lists[$track]['task_' . bin2hex(random_bytes(4))] = $label;
+                return $lists;
+            });
+            $flash = 'Task added.';
+            $section = 'tasks';
+        } elseif ($action === 'edit_task') {
+            $track = (string) ($_POST['track'] ?? '');
+            $section = 'tasks';
+            $taskId = (string) ($_POST['task_id'] ?? '');
+            $label = trim((string) ($_POST['label'] ?? ''));
+            if (!isset($tracks[$track]) || $label === '') {
+                throw new RuntimeException('Enter a valid task name.');
+            }
+            $updated = false;
+            store_update('tracks.json', static function (array $lists) use ($track, $taskId, $label, &$updated): array {
+                if (!isset($lists[$track][$taskId])) {
+                    return $lists;
+                }
+                $lists[$track][$taskId] = $label;
+                $updated = true;
+                return $lists;
+            });
+            if (!$updated) {
+                throw new RuntimeException('That task could not be found.');
+            }
+            $flash = 'Task updated.';
+            $section = 'tasks';
+        } elseif ($action === 'remove_task') {
+            $track = (string) ($_POST['track'] ?? '');
+            $section = 'tasks';
+            $taskId = (string) ($_POST['task_id'] ?? '');
+            if (!isset($tracks[$track])) {
+                throw new RuntimeException('Choose a valid track.');
+            }
+            store_update('tracks.json', static function (array $lists) use ($track, $taskId): array {
+                unset($lists[$track][$taskId]);
+                return $lists;
+            });
+            $flash = 'Task removed.';
+            $section = 'tasks';
+        } elseif ($action === 'grant_cert' || $action === 'revoke_cert' || $action === 'toggle_cert') {
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            $certTrack = (string) ($_POST['track'] ?? '');
+            $staff = employee_by_id($employeeId);
+            if (!$staff) {
+                throw new RuntimeException('Choose a staff member.');
+            }
+            $hasCert = employee_has_certification($staff, $certTrack);
+            $shouldGrant = $action === 'grant_cert' || ($action === 'toggle_cert' && !$hasCert);
+            $trackLabel = $tracks[$certTrack] ?? 'Certification';
+            $callsign = employee_identifier($staff);
+            if ($shouldGrant) {
+                grant_certification($employeeId, $certTrack);
+                $flash = $trackLabel . ' added for ' . $callsign . '.';
+            } else {
+                revoke_certification($employeeId, $certTrack);
+                $flash = $trackLabel . ' removed from ' . $callsign . '.';
+            }
+            $_SESSION['admin_flash'] = $flash;
+            header('Location: admin.php?section=certs#cert-staff-' . $employeeId);
+            exit;
+        } elseif ($action === 'add_staff') {
+            $addedName = (string) ($_POST['name'] ?? '');
+            add_roster_employee([
+                'name' => $addedName,
+                'group' => (string) ($_POST['group'] ?? ''),
+                'callsign' => (string) ($_POST['callsign'] ?? ''),
+                'password' => (string) ($_POST['password'] ?? ''),
+            ]);
+            $flash = 'Staff member added to the roster.';
+            $priorMatches = roster_removed_name_matches($addedName);
+            if ($priorMatches) {
+                $prior = $priorMatches[0];
+                $flash .= ' A previously removed staff member with this name is on file. Termination reason: ' . format_termination_summary(employee_latest_termination($prior)) . '.';
+            }
+            $section = 'roster';
+            $rosterAnchor = (string) ($_POST['group'] ?? '');
+        } elseif ($action === 'edit_callsign') {
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            update_roster_callsign($employeeId, (string) ($_POST['callsign'] ?? ''));
+            $flash = 'Callsign updated.';
+            $section = 'roster';
+            $updated = employee_by_id($employeeId);
+            $rosterAnchor = (string) ($updated['group'] ?? '');
+        } elseif ($action === 'edit_group') {
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            $group = (string) ($_POST['group'] ?? '');
+            $target = employee_by_id($employeeId);
+            if (!$target) {
+                throw new RuntimeException('Choose a staff member.');
+            }
+            update_roster_group($employeeId, $group);
+            $updated = employee_by_id($employeeId) ?? $target;
+            if (($target['group'] ?? '') === $group) {
+                $flash = $target['name'] . ' is already in ' . ($groups[$group] ?? $group) . '.';
+            } else {
+                $flash = $target['name'] . ' moved to ' . ($groups[$group] ?? $group) . ' and was given callsign ' . employee_identifier($updated) . '.';
+            }
+            $section = 'roster';
+            $rosterAnchor = $group;
+        } elseif ($action === 'remove_staff' || $action === 'restore_staff') {
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            $target = employee_by_id($employeeId);
+            if (!$target) {
+                throw new RuntimeException('Choose a staff member.');
+            }
+            if ($action === 'remove_staff') {
+                if ($employeeId === (int) $user['id']) {
+                    throw new RuntimeException('You cannot remove yourself from the roster.');
+                }
+                remove_roster_employee($employeeId, (string) ($_POST['reason'] ?? ''), (int) $user['id']);
+                $flash = 'Staff member removed from the roster.';
+            } else {
+                $restored = restore_roster_employee($employeeId);
+                $flash = $restored['name'] . ' was restored to the roster as ' . employee_identifier($restored) . '.';
+            }
+            $section = 'roster';
+            $rosterAnchor = (string) ($target['group'] ?? '');
+        } elseif ($action === 'save_ai_key' || $action === 'clear_ai_key') {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can change the Gemini API key.');
+            }
+            if ($action === 'save_ai_key') {
+                ai_save_key((string) ($_POST['api_key'] ?? ''));
+                $flash = 'Gemini API key saved.';
+            } else {
+                ai_clear_key();
+                $flash = 'Gemini API key removed.';
+            }
+            $section = 'ai';
+        } elseif ($action === 'add_sop' || $action === 'edit_sop' || $action === 'delete_sop') {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can change the SOP book.');
+            }
+            if ($action === 'add_sop') {
+                $editingSop = add_sop_section($_POST);
+                $sopId = (string) ($editingSop['id'] ?? '');
+                $flash = 'SOP section added.';
+            } elseif ($action === 'edit_sop') {
+                $sopId = (string) ($_POST['id'] ?? '');
+                update_sop_section($sopId, $_POST);
+                $flash = 'SOP section updated.';
+                $editingSop = sop_by_id($sopId);
+            } else {
+                delete_sop_section((string) ($_POST['id'] ?? ''));
+                $flash = 'SOP section deleted.';
+                $editingSop = null;
+                $sopId = '';
+            }
+            $section = 'sops';
+        }
+        if ($error === '' && $section === 'roster' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            $hash = isset($groups[$rosterAnchor]) ? '#admin-roster-' . $rosterAnchor : '';
+            header('Location: admin.php?section=roster' . $hash);
+            exit;
+        }
+    } catch (RuntimeException $exception) {
+        $error = $exception->getMessage();
+        if (in_array($action, ['add_sop', 'edit_sop', 'delete_sop'], true) && $isHighCommand) {
+            $section = 'sops';
+            if ($action === 'edit_sop') {
+                $sopId = (string) ($_POST['id'] ?? '');
+                $editingSop = sop_by_id($sopId);
+            }
+        }
+    }
+}
+
+$sops = sops_all();
+$sopDraft = [
+    'chapter' => (string) ($editingSop['chapter'] ?? ''),
+    'title' => (string) ($editingSop['title'] ?? ''),
+    'blocks' => $editingSop['blocks'] ?? [],
+];
+if ($error !== '' && in_array((string) ($_POST['action'] ?? ''), ['add_sop', 'edit_sop'], true)) {
+    $postedBlocks = json_decode((string) ($_POST['blocks'] ?? '[]'), true);
+    $sopDraft = [
+        'chapter' => (string) ($_POST['chapter'] ?? ''),
+        'title' => (string) ($_POST['title'] ?? ''),
+        'blocks' => is_array($postedBlocks) ? sop_normalize_blocks($postedBlocks) : [],
+    ];
+}
+if (!$sopDraft['blocks']) {
+    $sopDraft['blocks'] = [['type' => 'p', 'text' => '']];
+}
+$sopPageNumber = $editingSop ? (int) array_search($editingSop['id'], array_column($sops, 'id'), true) + 1 : count($sops) + 1;
+
+$tasks = fto_checklist($track);
+$report = month_hours_report($monthKey);
+$reportHours = array_sum(array_column($report, 'hours'));
+$employees = employees_active();
+usort($employees, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
+$adminRosterGroups = [];
+foreach ($groups as $groupKey => $groupLabel) {
+    $members = array_values(array_filter(
+        $employees,
+        static fn(array $employee): bool => ($employee['group'] ?? '') === $groupKey
+    ));
+    usort($members, static function (array $a, array $b): int {
+        $rank = static function (array $employee): int {
+            $callsign = employee_identifier($employee);
+            return str_starts_with($callsign, 'HC-') ? 0 : 1;
+        };
+        $byRank = $rank($a) <=> $rank($b);
+        return $byRank !== 0 ? $byRank : strnatcasecmp(employee_identifier($a), employee_identifier($b));
+    });
+    $adminRosterGroups[$groupKey] = $members;
+}
+$certEmployees = $employees;
+usort($certEmployees, static fn(array $a, array $b): int => strnatcasecmp(employee_identifier($a), employee_identifier($b)));
+$removedEmployees = array_values(array_filter(
+    employees_all(),
+    static fn(array $employee): bool => empty($employee['active'])
+));
+usort($removedEmployees, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
+$years = range((int) date('Y') - 4, (int) date('Y') + 1);
+$monthNames = [
+    1 => 'January', 2 => 'February', 3 => 'March', 4 => 'April',
+    5 => 'May', 6 => 'June', 7 => 'July', 8 => 'August',
+    9 => 'September', 10 => 'October', 11 => 'November', 12 => 'December',
+];
+
+render_header('Admin', 'admin', $user);
+?>
+<section class="page-hero">
+  <div class="wrap">
+    <p class="eyebrow">Command admin</p>
+    <h1>High Command tools</h1>
+    <p class="lead">Edit track tasks, run the monthly hours report, manage certifications, and update the roster or callsigns. High Command can also edit the SOP book and the Gemini key.</p>
+    <div class="chip-row admin-tabs">
+      <a class="chip <?= $section === 'tasks' ? 'active' : '' ?>" href="admin.php?section=tasks&track=<?= h($track) ?>">Track tasks</a>
+      <a class="chip <?= $section === 'hours' ? 'active' : '' ?>" href="admin.php?section=hours&year=<?= h($year) ?>&month=<?= h($month) ?>">Hours report</a>
+      <a class="chip <?= $section === 'certs' ? 'active' : '' ?>" href="admin.php?section=certs">Certifications</a>
+      <a class="chip <?= $section === 'roster' ? 'active' : '' ?>" href="admin.php?section=roster">Roster</a>
+      <?php if ($isHighCommand): ?>
+        <a class="chip <?= $section === 'sops' ? 'active' : '' ?>" href="admin.php?section=sops">SOPs</a>
+        <a class="chip <?= $section === 'ai' ? 'active' : '' ?>" href="admin.php?section=ai">Reports AI</a>
+      <?php endif; ?>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
+    <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
+
+    <?php if ($section === 'tasks'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Track tasks</p>
+          <h2><?= h($tracks[$track]) ?></h2>
+        </div>
+        <form method="get" class="search-bar">
+          <input type="hidden" name="section" value="tasks">
+          <label class="sr-only" for="track-select">Track</label>
+          <select id="track-select" name="track" onchange="this.form.submit()">
+            <?php foreach ($tracks as $key => $label): ?>
+              <option value="<?= h($key) ?>" <?= $key === $track ? 'selected' : '' ?>><?= h($label) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </form>
+      </div>
+
+      <div class="task-admin-list">
+        <?php if (!$tasks): ?>
+          <p class="empty-note">No tasks on this track yet.</p>
+        <?php endif; ?>
+        <?php foreach ($tasks as $taskId => $label): ?>
+          <article class="task-admin-row">
+            <form method="post" class="inline-edit">
+              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+              <input type="hidden" name="action" value="edit_task">
+              <input type="hidden" name="track" value="<?= h($track) ?>">
+              <input type="hidden" name="task_id" value="<?= h($taskId) ?>">
+              <input type="text" name="label" value="<?= h($label) ?>" required>
+              <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
+            </form>
+            <form method="post">
+              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+              <input type="hidden" name="action" value="remove_task">
+              <input type="hidden" name="track" value="<?= h($track) ?>">
+              <input type="hidden" name="task_id" value="<?= h($taskId) ?>">
+              <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
+            </form>
+          </article>
+        <?php endforeach; ?>
+      </div>
+
+      <form class="panel form admin-add" method="post">
+        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+        <input type="hidden" name="action" value="add_task">
+        <input type="hidden" name="track" value="<?= h($track) ?>">
+        <h2>Add a task</h2>
+        <label>Task name
+          <input type="text" name="label" required placeholder="Describe the demonstration or requirement">
+        </label>
+        <button class="btn btn-primary" type="submit">Add task</button>
+      </form>
+
+    <?php elseif ($section === 'hours'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Hours report</p>
+          <h2><?= h($monthNames[$month] . ' ' . $year) ?></h2>
+        </div>
+        <form method="get" class="search-bar report-filters">
+          <input type="hidden" name="section" value="hours">
+          <label>Month
+            <select name="month">
+              <?php foreach ($monthNames as $i => $name): ?>
+                <option value="<?= $i ?>" <?= $i === $month ? 'selected' : '' ?>><?= h($name) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <label>Year
+            <select name="year">
+              <?php foreach ($years as $optionYear): ?>
+                <option value="<?= $optionYear ?>" <?= $optionYear === $year ? 'selected' : '' ?>><?= $optionYear ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <button class="btn btn-primary" type="submit">Run report</button>
+        </form>
+      </div>
+      <div class="stat-row compact">
+        <div class="stat"><strong><?= count($report) ?></strong><span>Staff listed</span></div>
+        <div class="stat"><strong><?= h(number_format($reportHours, 2)) ?></strong><span>Total hours</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="punch-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Callsign</th>
+              <th>Group</th>
+              <th>Punches</th>
+              <th>Hours</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($report as $row): ?>
+              <tr>
+                <td><?= h($row['name']) ?></td>
+                <td><?= h($row['callsign']) ?></td>
+                <td><?= h($row['group']) ?></td>
+                <td><?= h($row['punches']) ?></td>
+                <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+
+    <?php elseif ($section === 'certs'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Certifications</p>
+          <h2>Staff by callsign</h2>
+        </div>
+        <p><?= count($certEmployees) ?> people</p>
+      </div>
+      <p class="cert-board-hint">Grey means they do not have it. Color means they do. Click a certification to add or remove it.</p>
+      <div class="cert-board" data-cert-board>
+        <?php foreach ($certEmployees as $employee): ?>
+          <?php $held = employee_certification_map($employee); ?>
+          <article class="cert-board-row" id="cert-staff-<?= h((string) $employee['id']) ?>">
+            <strong class="cert-board-callsign"><?= h(employee_identifier($employee)) ?></strong>
+            <span class="cert-board-name"><?= h($employee['name']) ?></span>
+            <div class="cert-toggle-row">
+              <?php foreach ($tracks as $trackKey => $trackLabel): ?>
+                <?php
+                  $hasCert = isset($held[$trackKey]);
+                  $shortLabel = roster_certification_label($trackKey, $trackLabel);
+                  $specialty = roster_certification_is_specialty($trackKey);
+                ?>
+                <form method="post" action="admin.php?section=certs">
+                  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                  <input type="hidden" name="action" value="toggle_cert">
+                  <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                  <input type="hidden" name="track" value="<?= h($trackKey) ?>">
+                  <button
+                    class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"
+                    type="submit"
+                    aria-pressed="<?= $hasCert ? 'true' : 'false' ?>"
+                    title="<?= h(($hasCert ? 'Remove ' : 'Add ') . $trackLabel . ' for ' . employee_identifier($employee)) ?>"
+                  ><?= h($shortLabel) ?></button>
+                </form>
+              <?php endforeach; ?>
+            </div>
+          </article>
+        <?php endforeach; ?>
+      </div>
+    <?php elseif ($section === 'sops'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">High Command</p>
+          <h2>SOP book</h2>
+        </div>
+        <p><?= count($sops) ?> sections</p>
+      </div>
+
+      <div class="book-layout sop-editor-layout">
+        <aside class="book-toc panel">
+          <h2>Contents</h2>
+          <label class="sr-only" for="sop-admin-search">Search SOP sections</label>
+          <input id="sop-admin-search" class="book-toc-search" type="search" placeholder="Search sections" data-sop-toc-filter>
+          <p class="empty-note" data-sop-toc-empty hidden>No matching sections.</p>
+          <ol>
+            <?php foreach ($sops as $index => $sop): ?>
+              <li>
+                <a href="admin.php?section=sops&id=<?= h($sop['id'] ?? '') ?>" data-search="<?= h(sop_plain_text($sop)) ?>" <?= ($editingSop['id'] ?? '') === ($sop['id'] ?? '') ? 'aria-current="page"' : '' ?>>
+                  <?= h(($index + 1) . '. ' . ($sop['title'] ?? '')) ?>
+                </a>
+              </li>
+            <?php endforeach; ?>
+          </ol>
+          <a class="btn btn-secondary sop-new-section" href="admin.php?section=sops">New section</a>
+        </aside>
+
+        <form class="sop-wysiwyg" method="post" data-sop-editor>
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="<?= $editingSop ? 'edit_sop' : 'add_sop' ?>">
+          <?php if ($editingSop): ?>
+            <input type="hidden" name="id" value="<?= h($editingSop['id']) ?>">
+          <?php endif; ?>
+          <input type="hidden" name="chapter" value="<?= h($sopDraft['chapter']) ?>">
+          <input type="hidden" name="title" value="<?= h($sopDraft['title']) ?>">
+          <input type="hidden" name="blocks" value="<?= h(json_encode($sopDraft['blocks'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '[]') ?>">
+          <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden data-sop-image-input>
+
+          <p class="sop-editor-hint">Click any text on the page to edit it. Press Enter to start a new paragraph or bullet. Use Add image for charts and photos. Images must be 2 MB or smaller.</p>
+          <div class="sop-editor-toolbar">
+            <button class="btn btn-secondary" type="button" data-sop-add="paragraph">Add paragraph</button>
+            <button class="btn btn-secondary" type="button" data-sop-add="bullet">Add bullet</button>
+            <button class="btn btn-secondary" type="button" data-sop-add="heading">Add heading</button>
+            <button class="btn btn-secondary" type="button" data-sop-add="image">Add image</button>
+          </div>
+
+          <article class="book sop-editor-book">
+            <div class="book-spine" aria-hidden="true"></div>
+            <div class="book-page">
+              <p class="eyebrow" contenteditable="true" data-sop-field="chapter" data-placeholder="Chapter"><?= h($sopDraft['chapter']) ?></p>
+              <h2 contenteditable="true" data-sop-field="title" data-placeholder="Section title"><?= h($sopDraft['title']) ?></h2>
+              <div class="sop-editor-blocks" data-sop-field="blocks">
+                <?php sop_render_editor_blocks($sopDraft['blocks']); ?>
+              </div>
+              <div class="book-meta">
+                <span>Section <?= h((string) $sopPageNumber) ?> of <?= h((string) ($editingSop ? count($sops) : count($sops) + 1)) ?></span>
+                <span>SAMC Internal</span>
+              </div>
+            </div>
+          </article>
+
+          <div class="sop-admin-actions sop-editor-actions">
+            <button class="btn btn-primary" type="submit"><?= $editingSop ? 'Save section' : 'Add section' ?></button>
+            <?php if ($editingSop): ?>
+              <a class="btn btn-secondary" href="sops.php?p=<?= h((string) (array_search($editingSop['id'], array_column($sops, 'id'), true) + 1)) ?>">View in book</a>
+            <?php endif; ?>
+          </div>
+        </form>
+      </div>
+
+      <?php if ($editingSop): ?>
+        <form method="post" class="sop-delete-form" onsubmit="return confirm('Delete this SOP section?');">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="delete_sop">
+          <input type="hidden" name="id" value="<?= h($editingSop['id']) ?>">
+          <button class="btn btn-secondary" type="submit">Delete this section</button>
+        </form>
+      <?php endif; ?>
+    <?php elseif ($section === 'ai'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">High Command</p>
+          <h2>Reports AI</h2>
+        </div>
+        <p><?= ai_configured() ? 'Gemini ready' : 'Key needed' ?></p>
+      </div>
+      <form class="panel form admin-add" method="post">
+        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+        <input type="hidden" name="action" value="save_ai_key">
+        <h2>Gemini API key</h2>
+        <p class="muted">Create a free key in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Staff reports are sent to Gemini when someone clicks Fix report.</p>
+        <?php if (ai_configured()): ?>
+          <p class="form-status"><?= h(ai_key_hint()) ?></p>
+        <?php endif; ?>
+        <label>API key
+          <input type="password" name="api_key" required autocomplete="off" placeholder="Paste a new Gemini API key">
+        </label>
+        <button class="btn btn-primary" type="submit">Save key</button>
+      </form>
+      <?php if (ai_configured()): ?>
+        <form method="post" class="sop-delete-form">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="clear_ai_key">
+          <button class="btn btn-secondary" type="submit">Remove key</button>
+        </form>
+      <?php endif; ?>
+    <?php else: ?>
+      <form class="panel form admin-add" method="post">
+        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+        <input type="hidden" name="action" value="add_staff">
+        <h2>Add someone to the roster</h2>
+        <div class="form-row">
+          <label>Name
+            <input type="text" name="name" required placeholder="Full name">
+          </label>
+          <label>Callsign
+            <input type="text" name="callsign" required placeholder="ER-60">
+          </label>
+        </div>
+        <div class="form-row">
+          <label>Group
+            <select name="group" required data-roster-group>
+              <option value="">Select group</option>
+              <?php foreach ($groups as $key => $label): ?>
+                <option value="<?= h($key) ?>"><?= h($label) ?><?= roster_group_range_label($key) !== '' ? ' (' . h(roster_group_range_label($key)) . ')' : '' ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+        </div>
+        <label>Password
+          <input type="password" name="password" required minlength="4" placeholder="At least 4 characters">
+        </label>
+        <button class="btn btn-primary" type="submit">Add to roster</button>
+      </form>
+
+      <div class="section-head" style="margin-top: 28px;">
+        <div>
+          <p class="eyebrow">Current roster</p>
+          <h2>Active staff</h2>
+        </div>
+        <p><?= count($employees) ?> people</p>
+      </div>
+      <p class="muted">Save a callsign to set it by hand. Moving someone to another group gives them the next open callsign for that group. Removing someone frees their callsign so it can be used again. ER-1 through ER-4 keep the High Command titles for those callsigns.</p>
+      <div class="chip-row">
+        <?php foreach ($groups as $key => $label): ?>
+          <a class="chip" href="#admin-roster-<?= h($key) ?>"><?= h($label) ?></a>
+        <?php endforeach; ?>
+      </div>
+      <div class="admin-roster-stack">
+        <?php foreach ($groups as $key => $label): ?>
+          <?php $members = $adminRosterGroups[$key] ?? []; ?>
+          <section class="admin-roster-group" id="admin-roster-<?= h($key) ?>">
+            <div class="section-head">
+              <div>
+                <h2 class="eyebrow"><?= h($label) ?></h2>
+                <?php $range = roster_group_range_label($key); ?>
+                <?php if ($range !== ''): ?>
+                  <p class="roster-range"><?= h($range) ?></p>
+                <?php endif; ?>
+              </div>
+              <p><?= count($members) ?> staff</p>
+            </div>
+            <?php if (!$members): ?>
+              <p class="empty-note">No staff in this group.</p>
+            <?php else: ?>
+              <div class="table-wrap">
+                <table class="punch-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Callsign</th>
+                      <th>Group</th>
+                      <?php if (roster_group_has_title($key)): ?>
+                        <th>Title</th>
+                      <?php endif; ?>
+                      <th>Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach ($members as $employee): ?>
+                      <tr>
+                        <td>
+                          <?= h($employee['name']) ?>
+                          <?php $priorTermination = employee_latest_termination($employee); ?>
+                          <?php if ($priorTermination): ?>
+                            <p class="termination-note">Previously removed: <?= h(format_termination_summary($priorTermination)) ?></p>
+                          <?php endif; ?>
+                        </td>
+                        <td>
+                          <form method="post" class="inline-edit callsign-edit">
+                            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="edit_callsign">
+                            <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                            <input type="text" name="callsign" value="<?= h(employee_identifier($employee)) ?>" required aria-label="Callsign for <?= h($employee['name']) ?>">
+                            <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
+                          </form>
+                        </td>
+                        <td>
+                          <form method="post" class="inline-edit group-edit">
+                            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="edit_group">
+                            <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                            <select name="group" required aria-label="Group for <?= h($employee['name']) ?>">
+                              <?php foreach ($groups as $groupKey => $groupLabel): ?>
+                                <option value="<?= h($groupKey) ?>" <?= ($employee['group'] ?? '') === $groupKey ? 'selected' : '' ?>><?= h($groupLabel) ?></option>
+                              <?php endforeach; ?>
+                            </select>
+                            <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
+                          </form>
+                        </td>
+                        <?php if (roster_group_has_title($key)): ?>
+                          <td><?= h(employee_roster_title($employee) !== '' ? employee_roster_title($employee) : '—') ?></td>
+                        <?php endif; ?>
+                        <td>
+                          <?php if ((int) $employee['id'] === (int) $user['id']): ?>
+                            <span class="muted">You</span>
+                          <?php else: ?>
+                            <form method="post" class="remove-staff-form">
+                              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                              <input type="hidden" name="action" value="remove_staff">
+                              <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                              <input type="text" name="reason" required minlength="5" maxlength="500" placeholder="Reason for removal" aria-label="Reason for removing <?= h($employee['name']) ?>">
+                              <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
+                            </form>
+                          <?php endif; ?>
+                        </td>
+                      </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+            <?php endif; ?>
+          </section>
+        <?php endforeach; ?>
+      </div>
+
+      <?php if ($removedEmployees): ?>
+        <div class="section-head" style="margin-top: 28px;">
+          <div>
+            <p class="eyebrow">Removed</p>
+            <h2>Off the roster</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="punch-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Callsign</th>
+                <th>Group</th>
+                <th>Termination reason</th>
+                <th>Restore</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($removedEmployees as $employee): ?>
+                <tr>
+                  <td><?= h($employee['name']) ?></td>
+                  <td><?= h(employee_identifier($employee) !== '' ? employee_identifier($employee) : '—') ?></td>
+                  <td><?= h($groups[$employee['group']] ?? $employee['group']) ?></td>
+                  <td class="termination-reason"><?= h(format_termination_summary(employee_latest_termination($employee))) ?></td>
+                  <td>
+                    <form method="post">
+                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="restore_staff">
+                      <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                      <button class="btn btn-secondary edit-toggle" type="submit">Restore</button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    <?php endif; ?>
+  </div>
+</section>
+<?php
+render_footer();
