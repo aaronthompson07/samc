@@ -33,6 +33,7 @@ function changelog_history(): array
         ['1.0.26', '2026-12-20', 'Live clock and work counts', 'Added a live Eastern clock, unpaid bonus and commission counts, open FTO counts, unread psych note counts, and a way for providers to mark patient notes as seen.'],
         ['1.0.27', '2026-12-20', 'Change log', 'Added a portal change log and showed the current version in the footer.'],
         ['1.0.28', '2026-12-20', 'Vote reminders and Help', 'Showed a Vote reminder or voted checkbox in the menu, and added a Help guide for using the portal.'],
+        ['1.0.29', '2026-12-20', 'Dashboard punch box removed', 'Removed the punches this month box from the dashboard.'],
     ];
 }
 

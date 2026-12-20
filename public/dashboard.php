@@ -77,7 +77,6 @@ render_header('Home', 'dashboard', $user);
     <div class="stat"><strong><?= $open ? 'On duty' : 'Off duty' ?></strong><span>Current status</span></div>
     <div class="stat"><strong><?= h(number_format($monthHours, 2)) ?></strong><span>Hours this month</span></div>
     <div class="stat"><strong><?= h(number_format($monthPtHours, 2)) ?></strong><span>PT hours this month</span></div>
-    <div class="stat"><strong><?= count($monthEntries) ?></strong><span>Punches this month</span></div>
     <div class="stat"><strong><?= h($user['callsign']) ?></strong><span>Assigned callsign</span></div>
   </div>
 </section>
