@@ -452,14 +452,6 @@ $monthNames = [
 
 render_header('Admin', 'admin', $user, $section);
 ?>
-<section class="page-hero">
-  <div class="wrap">
-    <p class="eyebrow"><?= $canEdit ? 'Command admin' : 'Medical Board' ?></p>
-    <h1><?= $canEdit ? 'High Command tools' : 'Medical Board view' ?></h1>
-    <p class="lead"><?= $canEdit ? 'Edit track tasks, run the monthly hours report, manage certifications, and update the roster or callsigns. High Command can also post meeting notes, manage carousel photos, edit the SOP book, and save the Gemini key.' : 'Medical Board can view every admin section. Nothing on this page can be changed from a Medical Board account.' ?></p>
-  </div>
-</section>
-
 <section class="section">
   <div class="wrap">
     <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
