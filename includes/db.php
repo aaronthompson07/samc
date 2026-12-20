@@ -211,6 +211,19 @@ function db_install(): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS roster_claim_requests (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            email VARCHAR(190) NOT NULL,
+            google_sub VARCHAR(64) NOT NULL,
+            google_name VARCHAR(160) NOT NULL DEFAULT "",
+            created_at VARCHAR(32) NOT NULL,
+            INDEX (employee_id),
+            INDEX (google_sub),
+            INDEX (email)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
         'CREATE TABLE IF NOT EXISTS psych_appointments (
             id VARCHAR(40) NOT NULL PRIMARY KEY,
             patient_id INT UNSIGNED NOT NULL,

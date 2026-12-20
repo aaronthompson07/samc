@@ -584,14 +584,197 @@ function employee_by_google(string $sub, string $email): ?array
     return null;
 }
 
+function claim_requires_approval(array $employee): bool
+{
+    $number = callsign_er_number(employee_identifier($employee));
+    return $number !== null && $number >= 1 && $number <= 8;
+}
+
+function high_command_account_claimed(): bool
+{
+    foreach (employees_active() as $employee) {
+        if (employee_is_high_command($employee) && employee_is_claimed($employee)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function claim_needs_high_command_approval(array $employee): bool
+{
+    return claim_requires_approval($employee) && high_command_account_claimed();
+}
+
+function roster_claim_request_from_row(array $row): array
+{
+    return [
+        'id' => (int) $row['id'],
+        'employee_id' => (int) $row['employee_id'],
+        'email' => (string) $row['email'],
+        'google_sub' => (string) $row['google_sub'],
+        'google_name' => (string) $row['google_name'],
+        'created_at' => (string) $row['created_at'],
+    ];
+}
+
+function roster_claim_requests_pending(): array
+{
+    $rows = db()->query(
+        'SELECT id, employee_id, email, google_sub, google_name, created_at
+         FROM roster_claim_requests
+         ORDER BY created_at ASC, id ASC'
+    )->fetchAll();
+    return array_map('roster_claim_request_from_row', $rows);
+}
+
+function roster_claim_request_by_id(int $requestId): ?array
+{
+    $stmt = db()->prepare(
+        'SELECT id, employee_id, email, google_sub, google_name, created_at
+         FROM roster_claim_requests
+         WHERE id = ?'
+    );
+    $stmt->execute([$requestId]);
+    $row = $stmt->fetch();
+    return $row ? roster_claim_request_from_row($row) : null;
+}
+
+function roster_claim_request_for_employee(int $employeeId): ?array
+{
+    $stmt = db()->prepare(
+        'SELECT id, employee_id, email, google_sub, google_name, created_at
+         FROM roster_claim_requests
+         WHERE employee_id = ?
+         ORDER BY id ASC
+         LIMIT 1'
+    );
+    $stmt->execute([$employeeId]);
+    $row = $stmt->fetch();
+    return $row ? roster_claim_request_from_row($row) : null;
+}
+
+function roster_claim_request_for_google(string $sub, string $email): ?array
+{
+    $sub = trim($sub);
+    $email = normalize_gmail($email);
+    $stmt = db()->prepare(
+        'SELECT id, employee_id, email, google_sub, google_name, created_at
+         FROM roster_claim_requests
+         WHERE google_sub = ? OR email = ?
+         ORDER BY id ASC
+         LIMIT 1'
+    );
+    $stmt->execute([$sub, $email]);
+    $row = $stmt->fetch();
+    return $row ? roster_claim_request_from_row($row) : null;
+}
+
+function clear_roster_claim_requests_for_employee(int $employeeId): void
+{
+    $stmt = db()->prepare('DELETE FROM roster_claim_requests WHERE employee_id = ?');
+    $stmt->execute([$employeeId]);
+}
+
 function unclaimed_roster_employees(): array
 {
+    $pendingIds = [];
+    foreach (roster_claim_requests_pending() as $request) {
+        $pendingIds[(int) $request['employee_id']] = true;
+    }
     $employees = array_values(array_filter(
         employees_active(),
-        static fn(array $employee): bool => !employee_is_claimed($employee)
+        static fn(array $employee): bool => !employee_is_claimed($employee) && empty($pendingIds[(int) $employee['id']])
     ));
     usort($employees, static fn(array $a, array $b): int => strnatcasecmp(employee_identifier($a), employee_identifier($b)));
     return $employees;
+}
+
+function request_roster_claim(int $employeeId, array $identity): array
+{
+    $email = normalize_gmail((string) ($identity['email'] ?? ''));
+    $sub = trim((string) ($identity['sub'] ?? ''));
+    $name = trim((string) ($identity['name'] ?? $email));
+    if ($email === '' || $sub === '') {
+        throw new RuntimeException('Sign in with Google before claiming a roster person.');
+    }
+    if (employee_by_google($sub, $email)) {
+        throw new RuntimeException('This Google account is already linked to a roster person.');
+    }
+    if (roster_claim_request_for_google($sub, $email)) {
+        throw new RuntimeException('This Google account already has a claim waiting for approval.');
+    }
+
+    $employee = employee_by_id($employeeId);
+    if ($employee === null || empty($employee['active'])) {
+        throw new RuntimeException('That roster person is not active.');
+    }
+    if (employee_is_claimed($employee)) {
+        throw new RuntimeException('That roster person is already claimed.');
+    }
+    if (!claim_requires_approval($employee)) {
+        throw new RuntimeException('That roster person does not need approval.');
+    }
+    if (roster_claim_request_for_employee($employeeId)) {
+        throw new RuntimeException('That roster person already has a claim waiting for approval.');
+    }
+
+    $stmt = db()->prepare(
+        'INSERT INTO roster_claim_requests (employee_id, email, google_sub, google_name, created_at)
+         VALUES (?, ?, ?, ?, ?)'
+    );
+    $stmt->execute([
+        $employeeId,
+        $email,
+        $sub,
+        $name !== '' ? $name : $email,
+        (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
+    ]);
+
+    $request = roster_claim_request_by_id((int) db()->lastInsertId());
+    if ($request === null) {
+        throw new RuntimeException('The claim request could not be saved.');
+    }
+    return $request;
+}
+
+function cancel_roster_claim_request(array $identity): void
+{
+    $request = roster_claim_request_for_google(
+        (string) ($identity['sub'] ?? ''),
+        (string) ($identity['email'] ?? '')
+    );
+    if ($request === null) {
+        throw new RuntimeException('There is no claim request to cancel.');
+    }
+    $stmt = db()->prepare('DELETE FROM roster_claim_requests WHERE id = ?');
+    $stmt->execute([(int) $request['id']]);
+}
+
+function approve_roster_claim_request(int $requestId): array
+{
+    $request = roster_claim_request_by_id($requestId);
+    if ($request === null) {
+        throw new RuntimeException('That claim request could not be found.');
+    }
+
+    $claimed = claim_roster_employee((int) $request['employee_id'], [
+        'email' => (string) $request['email'],
+        'sub' => (string) $request['google_sub'],
+        'name' => (string) $request['google_name'],
+    ]);
+    clear_roster_claim_requests_for_employee((int) $request['employee_id']);
+    return $claimed;
+}
+
+function deny_roster_claim_request(int $requestId): array
+{
+    $request = roster_claim_request_by_id($requestId);
+    if ($request === null) {
+        throw new RuntimeException('That claim request could not be found.');
+    }
+    $stmt = db()->prepare('DELETE FROM roster_claim_requests WHERE id = ?');
+    $stmt->execute([$requestId]);
+    return $request;
 }
 
 function claim_roster_employee(int $employeeId, array $identity): array
@@ -617,6 +800,13 @@ function claim_roster_employee(int $employeeId, array $identity): array
             if (employee_is_claimed($employee)) {
                 throw new RuntimeException('That roster person is already claimed.');
             }
+            $pending = roster_claim_request_for_employee($employeeId);
+            if ($pending !== null
+                && normalize_gmail((string) $pending['email']) !== $email
+                && trim((string) $pending['google_sub']) !== $sub
+            ) {
+                throw new RuntimeException('That roster person already has a claim waiting for approval.');
+            }
             $employee['email'] = $email;
             $employee['google_sub'] = $sub;
             $claimed = $employee;
@@ -628,6 +818,7 @@ function claim_roster_employee(int $employeeId, array $identity): array
     if (!$claimed) {
         throw new RuntimeException('That roster person could not be found.');
     }
+    clear_roster_claim_requests_for_employee($employeeId);
     return $claimed;
 }
 
@@ -642,6 +833,7 @@ function unlink_roster_gmail(int $employeeId): void
             $employee['email'] = '';
             $employee['google_sub'] = '';
             $found = true;
+            clear_roster_claim_requests_for_employee($employeeId);
         }
         unset($employee);
         return $employees;
@@ -949,6 +1141,7 @@ function remove_roster_employee(int $employeeId, string $reason, int $removedBy)
     if (!$found) {
         throw new RuntimeException('That staff member could not be found.');
     }
+    clear_roster_claim_requests_for_employee($employeeId);
 }
 
 function format_termination_summary(?array $termination): string

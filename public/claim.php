@@ -14,13 +14,47 @@ if ($identity === null) {
     exit;
 }
 
+$linked = employee_by_google((string) $identity['sub'], (string) $identity['email']);
+if ($linked !== null && !empty($linked['active'])) {
+    $_SESSION['employee_id'] = (int) $linked['id'];
+    unset($_SESSION['staff_google']);
+    header('Location: dashboard.php');
+    exit;
+}
+
 $error = '';
 $flash = '';
+if (!empty($_SESSION['claim_flash'])) {
+    $flash = (string) $_SESSION['claim_flash'];
+    unset($_SESSION['claim_flash']);
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     try {
-        $employee = claim_roster_employee((int) ($_POST['employee_id'] ?? 0), $identity);
-        $_SESSION['employee_id'] = (int) $employee['id'];
+        $action = (string) ($_POST['action'] ?? 'claim');
+        if ($action === 'cancel_claim') {
+            cancel_roster_claim_request($identity);
+            $_SESSION['claim_flash'] = 'Claim request cancelled.';
+            header('Location: claim.php');
+            exit;
+        }
+
+        $employeeId = (int) ($_POST['employee_id'] ?? 0);
+        $employee = employee_by_id($employeeId);
+        if ($employee === null) {
+            throw new RuntimeException('That roster person could not be found.');
+        }
+
+        if (claim_needs_high_command_approval($employee)) {
+            request_roster_claim($employeeId, $identity);
+            $_SESSION['claim_flash'] = employee_identifier($employee) . ' needs High Command approval. Your request is waiting.';
+            header('Location: claim.php');
+            exit;
+        }
+
+        $claimed = claim_roster_employee($employeeId, $identity);
+        $_SESSION['employee_id'] = (int) $claimed['id'];
         unset($_SESSION['staff_google']);
         header('Location: dashboard.php');
         exit;
@@ -31,6 +65,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $groups = roster_groups();
 $unclaimed = unclaimed_roster_employees();
+$pending = roster_claim_request_for_google((string) $identity['sub'], (string) $identity['email']);
+$pendingEmployee = $pending ? employee_by_id((int) $pending['employee_id']) : null;
 $user = unclaimed_staff_user($identity);
 render_header('Claim roster', 'claim', $user);
 ?>
@@ -38,7 +74,7 @@ render_header('Claim roster', 'claim', $user);
   <div class="wrap">
     <p class="eyebrow">Staff portal</p>
     <h1>Claim your roster spot</h1>
-    <p class="lead">You are signed in as <?= h($identity['email']) ?>. Choose the unclaimed roster person that belongs to you. After you claim them, that callsign stays linked to this Google account.</p>
+    <p class="lead">You are signed in as <?= h($identity['email']) ?>. Choose the unclaimed roster person that belongs to you. ER-1 through ER-8 need High Command approval. Every other callsign can be claimed right away. If no High Command account is linked yet, those command claims can go through so the first High Command person can get in.</p>
   </div>
 </section>
 
@@ -47,7 +83,17 @@ render_header('Claim roster', 'claim', $user);
     <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
     <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
 
-    <?php if (!$unclaimed): ?>
+    <?php if ($pending && $pendingEmployee): ?>
+      <div class="panel">
+        <h2>Waiting for approval</h2>
+        <p>You asked to claim <?= h($pendingEmployee['name']) ?> · <?= h(employee_identifier($pendingEmployee)) ?>. High Command has to approve ER-1 through ER-8 before that callsign is linked to this Google account.</p>
+        <form method="post">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="cancel_claim">
+          <button class="btn btn-secondary" type="submit">Cancel request</button>
+        </form>
+      </div>
+    <?php elseif (!$unclaimed): ?>
       <div class="panel">
         <p>There are no unclaimed roster spots right now. Ask High Command to add you to the roster, then come back and claim that person.</p>
       </div>
@@ -67,6 +113,7 @@ render_header('Claim roster', 'claim', $user);
             <h2><?= h($label) ?></h2>
             <div class="claim-grid">
               <?php foreach ($members as $employee): ?>
+                <?php $needsApproval = claim_needs_high_command_approval($employee); ?>
                 <form method="post" class="claim-card">
                   <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
                   <input type="hidden" name="employee_id" value="<?= h((string) $employee['id']) ?>">
@@ -76,7 +123,12 @@ render_header('Claim roster', 'claim', $user);
                   <?php if ($title !== ''): ?>
                     <span><?= h($title) ?></span>
                   <?php endif; ?>
-                  <button class="btn btn-primary" type="submit">Claim this person</button>
+                  <?php if ($needsApproval): ?>
+                    <span class="muted">High Command approval required</span>
+                    <button class="btn btn-primary" type="submit">Request this person</button>
+                  <?php else: ?>
+                    <button class="btn btn-primary" type="submit">Claim this person</button>
+                  <?php endif; ?>
                 </form>
               <?php endforeach; ?>
             </div>

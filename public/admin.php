@@ -179,6 +179,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $flash = $target['name'] . ' is no longer linked to a Google account.';
             $section = 'roster';
             $rosterAnchor = (string) ($target['group'] ?? '');
+        } elseif ($action === 'approve_claim' || $action === 'deny_claim') {
+            $requestId = (int) ($_POST['request_id'] ?? 0);
+            if ($action === 'approve_claim') {
+                $claimed = approve_roster_claim_request($requestId);
+                $flash = $claimed['name'] . ' is now linked to ' . (string) $claimed['email'] . '.';
+                $rosterAnchor = (string) ($claimed['group'] ?? '');
+            } else {
+                $denied = deny_roster_claim_request($requestId);
+                $target = employee_by_id((int) $denied['employee_id']);
+                $flash = 'Claim request denied.';
+                $rosterAnchor = (string) ($target['group'] ?? '');
+            }
+            $section = 'roster';
         } elseif ($action === 'remove_staff' || $action === 'restore_staff') {
             $employeeId = (int) ($_POST['employee_id'] ?? 0);
             $target = employee_by_id($employeeId);
@@ -290,6 +303,7 @@ foreach ($groups as $groupKey => $groupLabel) {
 }
 $certEmployees = $employees;
 usort($certEmployees, static fn(array $a, array $b): int => strnatcasecmp(employee_identifier($a), employee_identifier($b)));
+$pendingClaims = roster_claim_requests_pending();
 $removedEmployees = array_values(array_filter(
     employees_all(),
     static fn(array $employee): bool => empty($employee['active'])
@@ -580,6 +594,56 @@ render_header('Admin', 'admin', $user);
         </form>
       <?php endif; ?>
     <?php else: ?>
+      <section class="panel" id="pending-claims">
+        <h2>Pending ER-1 through ER-8 claims</h2>
+        <p class="muted">High Command has to approve these claims before the Google account is linked. Other callsigns are claimed without approval.</p>
+        <?php if (!$pendingClaims): ?>
+          <p class="empty-note">No claims are waiting for approval.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="punch-table">
+              <thead>
+                <tr>
+                  <th>Requested by</th>
+                  <th>Roster person</th>
+                  <th>Callsign</th>
+                  <th>Requested</th>
+                  <th>Decision</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($pendingClaims as $request): ?>
+                  <?php $requestedEmployee = employee_by_id((int) $request['employee_id']); ?>
+                  <tr>
+                    <td>
+                      <?= h((string) $request['google_name']) ?>
+                      <p class="muted"><?= h((string) $request['email']) ?></p>
+                    </td>
+                    <td><?= h((string) ($requestedEmployee['name'] ?? 'Unknown')) ?></td>
+                    <td><?= h($requestedEmployee ? employee_identifier($requestedEmployee) : '—') ?></td>
+                    <td><?= h((string) $request['created_at']) ?></td>
+                    <td>
+                      <form method="post" class="inline-edit">
+                        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                        <input type="hidden" name="action" value="approve_claim">
+                        <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
+                        <button class="btn btn-primary edit-toggle" type="submit">Approve</button>
+                      </form>
+                      <form method="post" class="inline-edit">
+                        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                        <input type="hidden" name="action" value="deny_claim">
+                        <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
+                        <button class="btn btn-secondary edit-toggle" type="submit">Deny</button>
+                      </form>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </section>
+
       <form class="panel form admin-add" method="post">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
         <input type="hidden" name="action" value="add_staff">
@@ -602,7 +666,7 @@ render_header('Admin', 'admin', $user);
             </select>
           </label>
         </div>
-        <p class="muted">New staff stay unclaimed until they sign in with Google and claim this roster person.</p>
+        <p class="muted">New staff stay unclaimed until they sign in with Google and claim this roster person. ER-1 through ER-8 claims wait for High Command approval.</p>
         <button class="btn btn-primary" type="submit">Add to roster</button>
       </form>
 
@@ -663,7 +727,12 @@ render_header('Admin', 'admin', $user);
                               <button class="btn btn-secondary edit-toggle" type="submit">Unlink Google</button>
                             </form>
                           <?php else: ?>
-                            <p class="muted">Unclaimed</p>
+                            <?php $pendingClaim = roster_claim_request_for_employee((int) $employee['id']); ?>
+                            <?php if ($pendingClaim): ?>
+                              <p class="muted">Claim pending: <?= h((string) $pendingClaim['email']) ?></p>
+                            <?php else: ?>
+                              <p class="muted">Unclaimed</p>
+                            <?php endif; ?>
                           <?php endif; ?>
                           <?php $priorTermination = employee_latest_termination($employee); ?>
                           <?php if ($priorTermination): ?>
