@@ -175,6 +175,25 @@ p { margin: 0 0 1em; }
   color: var(--navy-950);
   background: var(--cyan);
 }
+.nav-label {
+  margin: 10px 4px 2px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.nav a.nav-back {
+  margin-bottom: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(248, 152, 200, 0.12);
+  color: var(--pink-soft);
+  text-align: center;
+}
+.nav a.nav-back:hover {
+  background: linear-gradient(135deg, var(--pink-soft), var(--pink-hot));
+  color: var(--navy-950);
+}
 .nav-cta {
   display: inline-flex;
   align-items: center;

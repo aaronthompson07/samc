@@ -403,24 +403,13 @@ $monthNames = [
     9 => 'September', 10 => 'October', 11 => 'November', 12 => 'December',
 ];
 
-render_header('Admin', 'admin', $user);
+render_header('Admin', 'admin', $user, $section);
 ?>
 <section class="page-hero">
   <div class="wrap">
     <p class="eyebrow"><?= $canEdit ? 'Command admin' : 'Medical Board' ?></p>
     <h1><?= $canEdit ? 'High Command tools' : 'Medical Board view' ?></h1>
     <p class="lead"><?= $canEdit ? 'Edit track tasks, run the monthly hours report, manage certifications, and update the roster or callsigns. High Command can also post meeting notes, edit the SOP book, and save the Gemini key.' : 'Medical Board can view every admin section. Nothing on this page can be changed from a Medical Board account.' ?></p>
-    <div class="chip-row admin-tabs">
-      <a class="chip <?= $section === 'tasks' ? 'active' : '' ?>" href="admin.php?section=tasks&track=<?= h($track) ?>">Track tasks</a>
-      <a class="chip <?= $section === 'hours' ? 'active' : '' ?>" href="admin.php?section=hours&year=<?= h($year) ?>&month=<?= h($month) ?>">Hours report</a>
-      <a class="chip <?= $section === 'certs' ? 'active' : '' ?>" href="admin.php?section=certs">Certifications</a>
-      <a class="chip <?= $section === 'roster' ? 'active' : '' ?>" href="admin.php?section=roster">Roster</a>
-      <?php if ($isHighCommand || employee_is_medical_board($user)): ?>
-        <a class="chip <?= $section === 'meetings' ? 'active' : '' ?>" href="admin.php?section=meetings">Meeting notes</a>
-        <a class="chip <?= $section === 'sops' ? 'active' : '' ?>" href="admin.php?section=sops">SOPs</a>
-        <a class="chip <?= $section === 'ai' ? 'active' : '' ?>" href="admin.php?section=ai">Reports AI</a>
-      <?php endif; ?>
-    </div>
   </div>
 </section>
 

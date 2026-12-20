@@ -1,10 +1,15 @@
 <?php
 declare(strict_types=1);
 
-function render_header(string $title, string $active, array $user): void
+function render_header(string $title, string $active, array $user, string $adminSection = ''): void
 {
     $unclaimed = !empty($user['unclaimed']);
     $open = $unclaimed ? null : open_punch((int) $user['id']);
+    $adminMenu = $active === 'admin' && !$unclaimed;
+    if ($adminMenu && $adminSection === '') {
+        $adminSection = (string) ($_GET['section'] ?? 'tasks');
+    }
+    $showAdminExtras = $adminMenu && (employee_is_high_command($user) || employee_is_medical_board($user));
     ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -42,8 +47,20 @@ function render_header(string $title, string $active, array $user): void
   </header>
   <div class="portal-shell">
     <aside class="side-nav" id="site-nav">
-      <nav class="nav" aria-label="Portal sections">
-        <?php if ($unclaimed): ?>
+      <nav class="nav" aria-label="<?= $adminMenu ? 'Admin sections' : 'Portal sections' ?>">
+        <?php if ($adminMenu): ?>
+          <a class="nav-back" href="dashboard.php">Back to main</a>
+          <p class="nav-label">Admin</p>
+          <a href="admin.php?section=tasks" <?= $adminSection === 'tasks' ? 'aria-current="page"' : '' ?>>Track tasks</a>
+          <a href="admin.php?section=hours" <?= $adminSection === 'hours' ? 'aria-current="page"' : '' ?>>Hours report</a>
+          <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
+          <a href="admin.php?section=roster" <?= $adminSection === 'roster' ? 'aria-current="page"' : '' ?>>Roster</a>
+          <?php if ($showAdminExtras): ?>
+            <a href="admin.php?section=meetings" <?= $adminSection === 'meetings' ? 'aria-current="page"' : '' ?>>Meeting notes</a>
+            <a href="admin.php?section=sops" <?= $adminSection === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
+            <a href="admin.php?section=ai" <?= $adminSection === 'ai' ? 'aria-current="page"' : '' ?>>Reports AI</a>
+          <?php endif; ?>
+        <?php elseif ($unclaimed): ?>
           <a href="claim.php" <?= $active === 'claim' ? 'aria-current="page"' : '' ?>>Claim roster</a>
           <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
           <a href="sops.php" <?= $active === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
