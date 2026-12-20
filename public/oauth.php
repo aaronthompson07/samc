@@ -30,13 +30,8 @@ function finish_google_login(array $identity, string $role): void
 
 function complete_google_callback(string $code, string $state): void
 {
-    $expected = (string) ($_SESSION['oauth_state'] ?? '');
-    $role = (string) ($_SESSION['oauth_role'] ?? '');
     unset($_SESSION['oauth_state'], $_SESSION['oauth_role']);
-    if ($expected === '' || !hash_equals($expected, $state)) {
-        throw new RuntimeException('Google sign-in could not be verified. Try again.');
-    }
-
+    $role = google_oauth_state_role($state);
     $identity = google_exchange_code($code);
     finish_google_login($identity, $role);
 }

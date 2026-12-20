@@ -34,6 +34,46 @@ function google_redirect_uri(): string
     return $scheme . '://' . $host . $dir . '/oauth.php';
 }
 
+function google_oauth_state_key(): string
+{
+    $secret = trim((string) (google_config()['client_secret'] ?? ''));
+    if ($secret === '') {
+        throw new RuntimeException('Google sign-in is not set up yet. Add the Google client ID and secret in config.php.');
+    }
+    return $secret;
+}
+
+function google_oauth_state(string $role): string
+{
+    if (!in_array($role, ['staff', 'patient'], true)) {
+        throw new RuntimeException('Choose staff or patient sign-in.');
+    }
+    $payload = $role . '.' . bin2hex(random_bytes(16)) . '.' . time();
+    return $payload . '.' . hash_hmac('sha256', $payload, google_oauth_state_key());
+}
+
+function google_oauth_state_role(string $state): string
+{
+    $parts = explode('.', $state);
+    if (count($parts) !== 4) {
+        throw new RuntimeException('Google sign-in could not be verified. Try again.');
+    }
+
+    [$role, $nonce, $issued, $signature] = $parts;
+    $payload = $role . '.' . $nonce . '.' . $issued;
+    $expected = hash_hmac('sha256', $payload, google_oauth_state_key());
+    if (!in_array($role, ['staff', 'patient'], true)
+        || !preg_match('/^[0-9a-f]{32}$/', $nonce)
+        || !ctype_digit($issued)
+        || !hash_equals($expected, $signature)
+        || abs(time() - (int) $issued) > 900
+    ) {
+        throw new RuntimeException('Google sign-in could not be verified. Try again.');
+    }
+
+    return $role;
+}
+
 function google_auth_url(string $role): string
 {
     if (!in_array($role, ['staff', 'patient'], true)) {
@@ -43,7 +83,7 @@ function google_auth_url(string $role): string
         throw new RuntimeException('Google sign-in is not set up yet. Add the Google client ID and secret in config.php.');
     }
 
-    $state = bin2hex(random_bytes(16));
+    $state = google_oauth_state($role);
     $_SESSION['oauth_state'] = $state;
     $_SESSION['oauth_role'] = $role;
 
