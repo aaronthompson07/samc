@@ -121,7 +121,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 add_bonus_scale(
                     (string) ($_POST['min_hours'] ?? ''),
                     (string) ($_POST['max_hours'] ?? ''),
-                    (string) ($_POST['amount'] ?? '')
+                    (string) ($_POST['amount'] ?? ''),
+                    (string) ($_POST['kind'] ?? 'hours')
                 );
                 $flash = 'Bonus scale added.';
             } elseif ($action === 'edit_bonus_scale') {
@@ -138,6 +139,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $_SESSION['admin_flash'] = $flash;
             header('Location: admin.php?section=bonus-scales');
+            exit;
+        } elseif ($action === 'save_eom_bonus') {
+            $section = 'bonus-scales';
+            save_eom_bonus_amount((string) ($_POST['amount'] ?? ''));
+            $_SESSION['admin_flash'] = 'Employee of the Month bonus updated.';
+            header('Location: admin.php?section=bonus-scales');
+            exit;
+        } elseif ($action === 'save_bonus_min_hours') {
+            $section = 'bonus-scales';
+            save_bonus_min_hours((string) ($_POST['min_hours'] ?? ''));
+            $_SESSION['admin_flash'] = 'Minimum hours for a bonus updated.';
+            header('Location: admin.php?section=bonus-scales');
+            exit;
+        } elseif ($action === 'edit_punch') {
+            $section = 'hours';
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            $postedYear = (int) ($_POST['year'] ?? $year);
+            $postedMonth = (int) ($_POST['month'] ?? $month);
+            if ($postedYear >= 2020 && $postedYear <= 2100) {
+                $year = $postedYear;
+            }
+            if ($postedMonth >= 1 && $postedMonth <= 12) {
+                $month = $postedMonth;
+            }
+            $monthKey = sprintf('%04d-%02d', $year, $month);
+            $updated = correct_timeclock_entry(
+                (string) ($_POST['entry_id'] ?? ''),
+                $employeeId,
+                (string) ($_POST['clock_in'] ?? ''),
+                (string) ($_POST['clock_out'] ?? ''),
+                (string) ($_POST['reason'] ?? '')
+            );
+            $clockIn = parse_local_datetime((string) ($updated['clock_in'] ?? ''));
+            if ($clockIn) {
+                $year = (int) $clockIn->format('Y');
+                $month = (int) $clockIn->format('n');
+            }
+            $_SESSION['admin_flash'] = 'Timeclock entry updated.';
+            header('Location: admin.php?section=hours&month=' . $month . '&year=' . $year . '&employee_id=' . $employeeId);
             exit;
         } elseif ($action === 'grant_cert' || $action === 'revoke_cert' || $action === 'toggle_cert') {
             $employeeId = (int) ($_POST['employee_id'] ?? 0);
@@ -380,8 +420,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $section = 'notes';
             $_GET['notes_for'] = (string) ($_POST['employee_id'] ?? '');
         }
-        if (in_array($action, ['add_bonus_scale', 'edit_bonus_scale', 'delete_bonus_scale'], true)) {
+        if (in_array($action, ['add_bonus_scale', 'edit_bonus_scale', 'delete_bonus_scale', 'save_eom_bonus', 'save_bonus_min_hours'], true)) {
             $section = 'bonus-scales';
+        }
+        if ($action === 'edit_punch') {
+            $section = 'hours';
+            $postedYear = (int) ($_POST['year'] ?? $year);
+            $postedMonth = (int) ($_POST['month'] ?? $month);
+            if ($postedYear >= 2020 && $postedYear <= 2100) {
+                $year = $postedYear;
+            }
+            if ($postedMonth >= 1 && $postedMonth <= 12) {
+                $month = $postedMonth;
+            }
+            $monthKey = sprintf('%04d-%02d', $year, $month);
+            $_GET['employee_id'] = (string) ($_POST['employee_id'] ?? '');
         }
     }
 }
@@ -406,12 +459,30 @@ if (!$sopDraft['blocks']) {
 $sopPageNumber = $editingSop ? (int) array_search($editingSop['id'], array_column($sops, 'id'), true) + 1 : count($sops) + 1;
 
 $tasks = fto_checklist($track);
+$hoursEmployeeId = (int) ($_GET['employee_id'] ?? 0);
+$hoursEmployee = $hoursEmployeeId > 0 ? employee_by_id($hoursEmployeeId) : null;
+if ($hoursEmployee && empty($hoursEmployee['active'])) {
+    $hoursEmployee = null;
+}
+$hoursPunches = $hoursEmployee ? month_punches_for_employee((int) $hoursEmployee['id'], $monthKey) : [];
+$hoursPunchHours = 0.0;
+$hoursPunchPtHours = 0.0;
+foreach ($hoursPunches as $punch) {
+    $hoursPunchHours += hours_between($punch['clock_in'] ?? null, $punch['clock_out'] ?? null);
+    $hoursPunchPtHours += prime_time_hours($punch['clock_in'] ?? null, $punch['clock_out'] ?? null);
+}
 $report = month_hours_report($monthKey);
 $reportHours = array_sum(array_column($report, 'hours'));
 $reportPtHours = array_sum(array_column($report, 'pt_hours'));
-$bonusScales = bonus_scales_all();
+$bonusScales = bonus_scales_all('hours');
+$ptBonusScales = bonus_scales_all('pt');
 $bonusReport = month_bonus_report($monthKey);
 $bonusDueTotal = array_sum(array_column($bonusReport, 'bonus'));
+$bonusReportHours = array_sum(array_column($bonusReport, 'hours'));
+$bonusReportPtHours = array_sum(array_column($bonusReport, 'pt_hours'));
+$eomBonusAmount = eom_bonus_amount();
+$bonusMinHours = bonus_min_hours();
+$eomWinners = eom_results_for_month($monthKey);
 $hoursByGroup = [];
 foreach ($groups as $groupKey => $groupLabel) {
     $hoursByGroup[$groupKey] = [];
@@ -548,6 +619,133 @@ render_header('Admin', 'admin', $user, $section);
       <?php endif; ?>
 
     <?php elseif ($section === 'hours'): ?>
+      <?php if ($hoursEmployee): ?>
+        <?php
+          $hoursEmployeeName = (string) $hoursEmployee['name'];
+          $hoursEmployeeCallsign = employee_identifier($hoursEmployee);
+          $hoursBackUrl = 'admin.php?section=hours&month=' . $month . '&year=' . $year;
+        ?>
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Hours report</p>
+            <h2><?= h($hoursEmployeeName) ?><?= $hoursEmployeeCallsign !== '' ? ' · ' . h($hoursEmployeeCallsign) : '' ?></h2>
+            <p class="muted"><?= h($monthNames[$month] . ' ' . $year) ?> punches. All times are Eastern.</p>
+          </div>
+          <form method="get" class="search-bar report-filters">
+            <input type="hidden" name="section" value="hours">
+            <input type="hidden" name="employee_id" value="<?= h((string) $hoursEmployee['id']) ?>">
+            <label>Month
+              <select name="month">
+                <?php foreach ($monthNames as $i => $name): ?>
+                  <option value="<?= $i ?>" <?= $i === $month ? 'selected' : '' ?>><?= h($name) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <label>Year
+              <select name="year">
+                <?php foreach ($years as $optionYear): ?>
+                  <option value="<?= $optionYear ?>" <?= $optionYear === $year ? 'selected' : '' ?>><?= $optionYear ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <button class="btn btn-primary" type="submit">Run report</button>
+          </form>
+        </div>
+        <p class="muted"><a href="<?= h($hoursBackUrl) ?>">Back to hours report</a></p>
+        <div class="stat-row compact three">
+          <div class="stat"><strong><?= count($hoursPunches) ?></strong><span>Punches</span></div>
+          <div class="stat"><strong><?= h(number_format($hoursPunchHours, 2)) ?></strong><span>Hours</span></div>
+          <div class="stat"><strong><?= h(number_format($hoursPunchPtHours, 2)) ?></strong><span>PT hours</span></div>
+        </div>
+        <p class="muted">Correct a punch only with a written reason. The note is saved with the correction.</p>
+        <?php if (!$hoursPunches): ?>
+          <p class="empty-note">No punches recorded for this month.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="punch-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Clock in</th>
+                  <th>Clock out</th>
+                  <th>Hours</th>
+                  <th>PT hours</th>
+                  <th>Status</th>
+                  <th>Corrections</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($hoursPunches as $entry): ?>
+                  <?php
+                    $edits = $entry['edits'] ?? [];
+                    $lastEdit = $edits ? $edits[array_key_last($edits)] : null;
+                    $isOpen = empty($entry['clock_out']);
+                  ?>
+                  <tr>
+                    <td><?= h(format_day($entry['clock_in'] ?? null)) ?></td>
+                    <td><?= h(format_clock($entry['clock_in'] ?? null)) ?></td>
+                    <td><?= h(format_clock($entry['clock_out'] ?? null)) ?></td>
+                    <td class="hours-cell"><?= h(number_format(hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null), 2)) ?></td>
+                    <td class="hours-cell"><?= h(number_format(prime_time_hours($entry['clock_in'] ?? null, $entry['clock_out'] ?? null), 2)) ?></td>
+                    <td>
+                      <span class="duty-pill <?= $isOpen ? 'on' : 'off' ?>"><?= $isOpen ? 'Open' : 'Closed' ?></span>
+                    </td>
+                    <td class="correction-cell">
+                      <?php if ($lastEdit): ?>
+                        <strong><?= count($edits) ?> edit<?= count($edits) === 1 ? '' : 's' ?></strong>
+                        <span><?= h($lastEdit['reason'] ?? '') ?></span>
+                      <?php else: ?>
+                        <span class="muted">None</span>
+                      <?php endif; ?>
+                    </td>
+                    <td>
+                      <?php if ($canEdit): ?>
+                        <button class="btn btn-secondary edit-toggle" type="button" data-edit-row="edit-<?= h($entry['id']) ?>">Edit</button>
+                      <?php else: ?>
+                        <span class="muted">View only</span>
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                  <tr class="edit-row" id="edit-<?= h($entry['id']) ?>" hidden>
+                    <td colspan="8">
+                      <?php if ($edits): ?>
+                        <div class="edit-log">
+                          <?php foreach ($edits as $edit): ?>
+                            <p><strong>Edited <?= h(format_stamp($edit['at'] ?? null)) ?>:</strong> <?= h($edit['reason'] ?? '') ?></p>
+                          <?php endforeach; ?>
+                        </div>
+                      <?php endif; ?>
+                      <?php if ($canEdit): ?>
+                        <form method="post" class="form">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="edit_punch">
+                          <input type="hidden" name="employee_id" value="<?= h((string) $hoursEmployee['id']) ?>">
+                          <input type="hidden" name="entry_id" value="<?= h($entry['id']) ?>">
+                          <input type="hidden" name="month" value="<?= h((string) $month) ?>">
+                          <input type="hidden" name="year" value="<?= h((string) $year) ?>">
+                          <div class="form-row">
+                            <label>Clock in (Eastern)
+                              <input type="datetime-local" name="clock_in" required value="<?= h(substr((string) $entry['clock_in'], 0, 16)) ?>">
+                            </label>
+                            <label>Clock out (Eastern)
+                              <input type="datetime-local" name="clock_out" value="<?= h(!empty($entry['clock_out']) ? substr((string) $entry['clock_out'], 0, 16) : '') ?>">
+                            </label>
+                          </div>
+                          <label>Reason for this edit
+                            <textarea name="reason" required minlength="8" placeholder="Explain why this punch is being changed."></textarea>
+                          </label>
+                          <button class="btn btn-primary" type="submit">Save correction</button>
+                        </form>
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      <?php else: ?>
       <div class="section-head">
         <div>
           <p class="eyebrow">Hours report</p>
@@ -577,7 +775,7 @@ render_header('Admin', 'admin', $user, $section);
         <div class="stat"><strong><?= h(number_format($reportHours, 2)) ?></strong><span>Total hours</span></div>
         <div class="stat"><strong><?= h(number_format($reportPtHours, 2)) ?></strong><span>PT hours</span></div>
       </div>
-      <p class="muted">PT hours are prime time hours from 7:00 PM to 10:00 PM Eastern. A punch counts when it clocks in, clocks out, or runs during that window.</p>
+      <p class="muted">PT hours are prime time hours from 7:00 PM to 10:00 PM Eastern. A punch counts when it clocks in, clocks out, or runs during that window. Click a name to review that person’s punches.</p>
       <div class="chip-row">
         <?php foreach ($groups as $key => $label): ?>
           <a class="chip" href="#hours-<?= h($key) ?>"><?= h($label) ?></a>
@@ -618,7 +816,7 @@ render_header('Admin', 'admin', $user, $section);
                   <tbody>
                     <?php foreach ($groupRows as $row): ?>
                       <tr>
-                        <td><?= h($row['name']) ?></td>
+                        <td><a href="admin.php?section=hours&amp;month=<?= h((string) $month) ?>&amp;year=<?= h((string) $year) ?>&amp;employee_id=<?= h((string) $row['id']) ?>"><?= h($row['name']) ?></a></td>
                         <td><?= h($row['callsign']) ?></td>
                         <td><?= h($row['punches']) ?></td>
                         <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
@@ -632,6 +830,7 @@ render_header('Admin', 'admin', $user, $section);
           </section>
         <?php endforeach; ?>
       </div>
+      <?php endif; ?>
 
     <?php elseif ($section === 'bonuses'): ?>
       <div class="section-head">
@@ -658,13 +857,25 @@ render_header('Admin', 'admin', $user, $section);
           <button class="btn btn-primary" type="submit">Run report</button>
         </form>
       </div>
-      <p class="muted">Bonus due uses the current <a href="admin.php?section=bonus-scales">bonus scales</a>.</p>
+      <p class="muted">Bonus due is the hours bonus, PT hours bonus, and Employee of the Month bonus from the current <a href="admin.php?section=bonus-scales">bonus scales</a>. Staff need at least <?= h(format_bonus_hours($bonusMinHours)) ?> hours this month to receive any bonus.</p>
+      <?php if ($eomWinners): ?>
+        <p class="muted">Employee of the Month:
+          <?php foreach ($eomWinners as $index => $winner): ?>
+            <?= $index > 0 ? ' and ' : '' ?><?= h((string) $winner['name']) ?><?= $winner['callsign'] !== '' ? ' · ' . h((string) $winner['callsign']) : '' ?>
+          <?php endforeach; ?>
+        </p>
+      <?php else: ?>
+        <p class="muted">No Employee of the Month winner has been posted for this month yet.</p>
+      <?php endif; ?>
       <div class="stat-row compact four">
         <div class="stat"><strong><?= count($bonusReport) ?></strong><span>Staff listed</span></div>
-        <div class="stat"><strong><?= h(number_format($reportHours, 2)) ?></strong><span>Total hours</span></div>
-        <div class="stat"><strong><?= h(number_format($reportPtHours, 2)) ?></strong><span>PT hours</span></div>
+        <div class="stat"><strong><?= h(number_format((float) $bonusReportHours, 2)) ?></strong><span>Total hours</span></div>
+        <div class="stat"><strong><?= h(number_format((float) $bonusReportPtHours, 2)) ?></strong><span>PT hours</span></div>
         <div class="stat"><strong><?= h(format_bonus_amount((int) $bonusDueTotal)) ?></strong><span>Bonus due</span></div>
       </div>
+      <?php if (!$bonusReport): ?>
+        <p class="empty-note">No bonuses are due for this month.</p>
+      <?php else: ?>
       <div class="table-wrap">
         <table class="punch-table">
           <thead>
@@ -673,6 +884,9 @@ render_header('Admin', 'admin', $user, $section);
               <th>Name</th>
               <th>Hours</th>
               <th>PT Hours</th>
+              <th>Hours Bonus</th>
+              <th>PT Bonus</th>
+              <th>EOM Bonus</th>
               <th>Bonus Due</th>
             </tr>
           </thead>
@@ -683,12 +897,16 @@ render_header('Admin', 'admin', $user, $section);
                 <td><?= h($row['name']) ?></td>
                 <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
                 <td class="hours-cell"><?= h(number_format((float) ($row['pt_hours'] ?? 0), 2)) ?></td>
+                <td class="hours-cell"><?= h(format_bonus_amount((int) ($row['hours_bonus'] ?? 0))) ?></td>
+                <td class="hours-cell"><?= h(format_bonus_amount((int) ($row['pt_bonus'] ?? 0))) ?></td>
+                <td class="hours-cell"><?= h(format_bonus_amount((int) ($row['eom_bonus'] ?? 0))) ?></td>
                 <td class="hours-cell"><?= h(format_bonus_amount((int) $row['bonus'])) ?></td>
               </tr>
             <?php endforeach; ?>
           </tbody>
         </table>
       </div>
+      <?php endif; ?>
 
     <?php elseif ($section === 'bonus-scales'): ?>
       <div class="section-head">
@@ -697,80 +915,144 @@ render_header('Admin', 'admin', $user, $section);
           <h2>Hours and payout</h2>
         </div>
       </div>
-      <p class="muted">A person earns the bonus for the highest scale whose starting hours they have reached. Leave the ending hours blank for an open-ended scale such as 120+.</p>
-      <div class="table-wrap">
-        <table class="punch-table bonus-scale-table">
-          <thead>
-            <tr>
-              <th>Hours</th>
-              <th>Start hours</th>
-              <th>End hours</th>
-              <th>Bonus</th>
-              <?php if ($canEdit): ?><th>Action</th><?php endif; ?>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($bonusScales as $scale): ?>
-              <?php
-                $minValue = rtrim(rtrim(number_format((float) $scale['min_hours'], 2, '.', ''), '0'), '.');
-                $maxValue = $scale['max_hours'] === null ? '' : rtrim(rtrim(number_format((float) $scale['max_hours'], 2, '.', ''), '0'), '.');
-                $editFormId = 'edit-bonus-scale-' . (int) $scale['id'];
-              ?>
-              <tr>
-                <td><?= h(bonus_scale_label($scale)) ?></td>
-                <?php if ($canEdit): ?>
-                  <td>
-                    <form id="<?= h($editFormId) ?>" method="post">
-                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                      <input type="hidden" name="action" value="edit_bonus_scale">
-                      <input type="hidden" name="scale_id" value="<?= h((string) $scale['id']) ?>">
-                    </form>
-                    <input form="<?= h($editFormId) ?>" type="number" name="min_hours" min="0" step="0.01" required value="<?= h($minValue) ?>" aria-label="Start hours for <?= h(bonus_scale_label($scale)) ?>">
-                  </td>
-                  <td>
-                    <input form="<?= h($editFormId) ?>" type="number" name="max_hours" min="0" step="0.01" value="<?= h($maxValue) ?>" placeholder="No max" aria-label="End hours for <?= h(bonus_scale_label($scale)) ?>">
-                  </td>
-                  <td>
-                    <input form="<?= h($editFormId) ?>" type="text" name="amount" required value="<?= h((string) $scale['amount']) ?>" aria-label="Bonus amount for <?= h(bonus_scale_label($scale)) ?>">
-                  </td>
-                  <td>
-                    <button class="btn btn-secondary" type="submit" form="<?= h($editFormId) ?>">Save</button>
-                    <form method="post" class="bonus-scale-delete">
-                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                      <input type="hidden" name="action" value="delete_bonus_scale">
-                      <input type="hidden" name="scale_id" value="<?= h((string) $scale['id']) ?>">
-                      <button class="btn btn-secondary" type="submit">Remove</button>
-                    </form>
-                  </td>
-                <?php else: ?>
-                  <td><?= h($minValue) ?></td>
-                  <td><?= $maxValue === '' ? '—' : h($maxValue) ?></td>
-                  <td class="hours-cell"><?= h(format_bonus_amount((int) $scale['amount'])) ?></td>
-                <?php endif; ?>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-      <?php if ($canEdit): ?>
-        <form class="panel form bonus-scale-add" method="post">
-          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-          <input type="hidden" name="action" value="add_bonus_scale">
-          <h2>Add a bonus scale</h2>
-          <div class="form-row three">
-            <label>Start hours
-              <input type="number" name="min_hours" min="0" step="0.01" required>
+      <p class="muted">A person earns the bonus for the highest scale whose starting hours they have reached. Leave the ending hours blank for an open-ended scale such as 120+. PT hours bonuses and the Employee of the Month bonus are added on top of the hours bonus. Staff below the minimum hours for the month do not receive any bonus.</p>
+      <section class="panel form bonus-scale-add">
+        <h2>Minimum hours</h2>
+        <p class="muted">Staff must work at least this many hours in the month to receive a bonus. The default is 10 hours.</p>
+        <?php if ($canEdit): ?>
+          <form method="post" class="form">
+            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="save_bonus_min_hours">
+            <label>Minimum hours
+              <input type="number" name="min_hours" min="0" step="0.01" required value="<?= h(format_bonus_hours($bonusMinHours)) ?>">
             </label>
-            <label>End hours
-              <input type="number" name="max_hours" min="0" step="0.01" placeholder="Leave blank for no max">
-            </label>
+            <button class="btn btn-primary" type="submit">Save minimum hours</button>
+          </form>
+        <?php else: ?>
+          <p class="hours-cell"><?= h(format_bonus_hours($bonusMinHours)) ?> hours</p>
+        <?php endif; ?>
+      </section>
+      <section class="panel form bonus-scale-add">
+        <h2>Employee of the Month bonus</h2>
+        <p class="muted">This amount is added to the monthly bonus report for that month’s Employee of the Month winner. If two people tie, each winner receives the full amount.</p>
+        <?php if ($canEdit): ?>
+          <form method="post" class="form">
+            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="save_eom_bonus">
             <label>Bonus amount
-              <input type="text" name="amount" required placeholder="50000">
+              <input type="text" name="amount" required value="<?= h((string) $eomBonusAmount) ?>">
             </label>
-          </div>
-          <button class="btn btn-primary" type="submit">Add scale</button>
-        </form>
-      <?php endif; ?>
+            <button class="btn btn-primary" type="submit">Save EOM bonus</button>
+          </form>
+        <?php else: ?>
+          <p class="hours-cell"><?= h(format_bonus_amount($eomBonusAmount)) ?></p>
+        <?php endif; ?>
+      </section>
+      <?php
+        $scaleGroups = [
+            'hours' => [
+                'title' => 'Hours scales',
+                'scales' => $bonusScales,
+                'empty' => 'No hours bonus scales have been added yet.',
+                'add' => 'Add an hours scale',
+            ],
+            'pt' => [
+                'title' => 'PT hours scales',
+                'scales' => $ptBonusScales,
+                'empty' => 'No PT hours scales yet. Add them when the PT bonus is ready to roll out.',
+                'add' => 'Add a PT hours scale',
+            ],
+        ];
+      ?>
+      <div class="admin-roster-stack">
+        <?php foreach ($scaleGroups as $kind => $group): ?>
+          <section class="admin-roster-group">
+            <div class="section-head">
+              <div>
+                <h2 class="eyebrow"><?= h($group['title']) ?></h2>
+              </div>
+            </div>
+            <?php if (!$group['scales']): ?>
+              <p class="empty-note"><?= h($group['empty']) ?></p>
+            <?php else: ?>
+              <div class="table-wrap">
+                <table class="punch-table bonus-scale-table">
+                  <thead>
+                    <tr>
+                      <th><?= $kind === 'pt' ? 'PT hours' : 'Hours' ?></th>
+                      <th>Start hours</th>
+                      <th>End hours</th>
+                      <th>Bonus</th>
+                      <?php if ($canEdit): ?><th>Action</th><?php endif; ?>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach ($group['scales'] as $scale): ?>
+                      <?php
+                        $minValue = rtrim(rtrim(number_format((float) $scale['min_hours'], 2, '.', ''), '0'), '.');
+                        $maxValue = $scale['max_hours'] === null ? '' : rtrim(rtrim(number_format((float) $scale['max_hours'], 2, '.', ''), '0'), '.');
+                        $editFormId = 'edit-bonus-scale-' . (int) $scale['id'];
+                      ?>
+                      <tr>
+                        <td><?= h(bonus_scale_label($scale)) ?></td>
+                        <?php if ($canEdit): ?>
+                          <td>
+                            <form id="<?= h($editFormId) ?>" method="post">
+                              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                              <input type="hidden" name="action" value="edit_bonus_scale">
+                              <input type="hidden" name="scale_id" value="<?= h((string) $scale['id']) ?>">
+                            </form>
+                            <input form="<?= h($editFormId) ?>" type="number" name="min_hours" min="0" step="0.01" required value="<?= h($minValue) ?>" aria-label="Start hours for <?= h(bonus_scale_label($scale)) ?>">
+                          </td>
+                          <td>
+                            <input form="<?= h($editFormId) ?>" type="number" name="max_hours" min="0" step="0.01" value="<?= h($maxValue) ?>" placeholder="No max" aria-label="End hours for <?= h(bonus_scale_label($scale)) ?>">
+                          </td>
+                          <td>
+                            <input form="<?= h($editFormId) ?>" type="text" name="amount" required value="<?= h((string) $scale['amount']) ?>" aria-label="Bonus amount for <?= h(bonus_scale_label($scale)) ?>">
+                          </td>
+                          <td>
+                            <button class="btn btn-secondary" type="submit" form="<?= h($editFormId) ?>">Save</button>
+                            <form method="post" class="bonus-scale-delete">
+                              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                              <input type="hidden" name="action" value="delete_bonus_scale">
+                              <input type="hidden" name="scale_id" value="<?= h((string) $scale['id']) ?>">
+                              <button class="btn btn-secondary" type="submit">Remove</button>
+                            </form>
+                          </td>
+                        <?php else: ?>
+                          <td><?= h($minValue) ?></td>
+                          <td><?= $maxValue === '' ? '—' : h($maxValue) ?></td>
+                          <td class="hours-cell"><?= h(format_bonus_amount((int) $scale['amount'])) ?></td>
+                        <?php endif; ?>
+                      </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+            <?php endif; ?>
+            <?php if ($canEdit): ?>
+              <form class="panel form bonus-scale-add" method="post">
+                <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="add_bonus_scale">
+                <input type="hidden" name="kind" value="<?= h($kind) ?>">
+                <h2><?= h($group['add']) ?></h2>
+                <div class="form-row three">
+                  <label>Start hours
+                    <input type="number" name="min_hours" min="0" step="0.01" required>
+                  </label>
+                  <label>End hours
+                    <input type="number" name="max_hours" min="0" step="0.01" placeholder="Leave blank for no max">
+                  </label>
+                  <label>Bonus amount
+                    <input type="text" name="amount" required placeholder="50000">
+                  </label>
+                </div>
+                <button class="btn btn-primary" type="submit">Add scale</button>
+              </form>
+            <?php endif; ?>
+          </section>
+        <?php endforeach; ?>
+      </div>
 
     <?php elseif ($section === 'certs'): ?>
       <div class="section-head">

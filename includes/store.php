@@ -1970,6 +1970,90 @@ function timeclock_for_employee(int $employeeId): array
     ));
 }
 
+function timeclock_entry_by_id(string $entryId): ?array
+{
+    foreach (timeclock_all() as $entry) {
+        if ((string) ($entry['id'] ?? '') === $entryId) {
+            return $entry;
+        }
+    }
+    return null;
+}
+
+function month_punches_for_employee(int $employeeId, string $monthKey): array
+{
+    $entries = array_values(array_filter(
+        timeclock_for_employee($employeeId),
+        static fn(array $entry): bool => str_starts_with((string) ($entry['clock_in'] ?? ''), $monthKey)
+    ));
+    usort($entries, static fn(array $a, array $b): int => strcmp((string) $b['clock_in'], (string) $a['clock_in']));
+    return $entries;
+}
+
+function correct_timeclock_entry(string $entryId, int $employeeId, string $clockInRaw, string $clockOutRaw, string $reason): array
+{
+    $reason = trim($reason);
+    $clockIn = parse_local_datetime($clockInRaw);
+    $clockOutRaw = trim($clockOutRaw);
+    $clockOut = $clockOutRaw === '' ? null : parse_local_datetime($clockOutRaw);
+
+    if ($reason === '' || mb_strlen($reason) < 8) {
+        throw new RuntimeException('Provide a reason of at least 8 characters for this edit.');
+    }
+    if (!$clockIn) {
+        throw new RuntimeException('Enter a valid clock-in time.');
+    }
+    if ($clockOutRaw !== '' && !$clockOut) {
+        throw new RuntimeException('Enter a valid clock-out time.');
+    }
+    if ($clockOut && $clockOut <= $clockIn) {
+        throw new RuntimeException('Clock-out must be after clock-in.');
+    }
+
+    $staff = employee_by_id($employeeId);
+    if (!$staff || empty($staff['active'])) {
+        throw new RuntimeException('Choose a staff member.');
+    }
+
+    $inStamp = $clockIn->format('Y-m-d\TH:i:s');
+    $outStamp = $clockOut?->format('Y-m-d\TH:i:s');
+    $updated = false;
+    store_update('timeclock.json', static function (array $entries) use ($employeeId, $entryId, $inStamp, $outStamp, $reason, &$updated): array {
+        foreach ($entries as &$entry) {
+            if ((string) ($entry['id'] ?? '') !== $entryId || (int) ($entry['employee_id'] ?? 0) !== $employeeId) {
+                continue;
+            }
+            $entry['edits'][] = [
+                'at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+                'reason' => $reason,
+                'before' => [
+                    'clock_in' => $entry['clock_in'] ?? null,
+                    'clock_out' => $entry['clock_out'] ?? null,
+                ],
+                'after' => [
+                    'clock_in' => $inStamp,
+                    'clock_out' => $outStamp,
+                ],
+            ];
+            $entry['clock_in'] = $inStamp;
+            $entry['clock_out'] = $outStamp;
+            $updated = true;
+        }
+        unset($entry);
+        return $entries;
+    });
+    if (!$updated) {
+        throw new RuntimeException('That timeclock entry could not be found.');
+    }
+
+    return timeclock_entry_by_id($entryId) ?? [
+        'id' => $entryId,
+        'employee_id' => $employeeId,
+        'clock_in' => $inStamp,
+        'clock_out' => $outStamp,
+    ];
+}
+
 function open_punch(int $employeeId): ?array
 {
     foreach (timeclock_for_employee($employeeId) as $entry) {
@@ -3121,16 +3205,35 @@ function default_bonus_scales(): array
     ];
 }
 
+function bonus_scale_kinds(): array
+{
+    return [
+        'hours' => 'Hours',
+        'pt' => 'PT hours',
+    ];
+}
+
+function normalize_bonus_scale_kind(string $kind): string
+{
+    $kind = strtolower(trim($kind));
+    if (!isset(bonus_scale_kinds()[$kind])) {
+        throw new RuntimeException('Choose hours or PT hours for this bonus scale.');
+    }
+    return $kind;
+}
+
 function bonus_scales_ensure(): void
 {
-    $count = (int) db()->query('SELECT COUNT(*) FROM bonus_scales')->fetchColumn();
-    if ($count > 0) {
+    $stmt = db()->prepare('SELECT COUNT(*) FROM bonus_scales WHERE kind = ?');
+    $stmt->execute(['hours']);
+    if ((int) $stmt->fetchColumn() > 0) {
         return;
     }
 
-    $insert = db()->prepare('INSERT INTO bonus_scales (min_hours, max_hours, amount) VALUES (?, ?, ?)');
+    $insert = db()->prepare('INSERT INTO bonus_scales (kind, min_hours, max_hours, amount) VALUES (?, ?, ?, ?)');
     foreach (default_bonus_scales() as $scale) {
         $insert->execute([
+            'hours',
             $scale['min_hours'],
             $scale['max_hours'],
             $scale['amount'],
@@ -3138,13 +3241,22 @@ function bonus_scales_ensure(): void
     }
 }
 
-function bonus_scales_all(): array
+function bonus_scales_all(?string $kind = null): array
 {
     bonus_scales_ensure();
     $rows = [];
-    foreach (db()->query('SELECT id, min_hours, max_hours, amount FROM bonus_scales ORDER BY min_hours ASC, id ASC') as $row) {
+    if ($kind === null) {
+        $result = db()->query('SELECT id, kind, min_hours, max_hours, amount FROM bonus_scales ORDER BY kind ASC, min_hours ASC, id ASC');
+    } else {
+        $kind = normalize_bonus_scale_kind($kind);
+        $stmt = db()->prepare('SELECT id, kind, min_hours, max_hours, amount FROM bonus_scales WHERE kind = ? ORDER BY min_hours ASC, id ASC');
+        $stmt->execute([$kind]);
+        $result = $stmt;
+    }
+    foreach ($result as $row) {
         $rows[] = [
             'id' => (int) $row['id'],
+            'kind' => (string) ($row['kind'] ?? 'hours'),
             'min_hours' => (float) $row['min_hours'],
             'max_hours' => $row['max_hours'] === null ? null : (float) $row['max_hours'],
             'amount' => (int) $row['amount'],
@@ -3187,12 +3299,13 @@ function parse_bonus_amount(string $value): int
 
 function bonus_scale_label(array $scale): string
 {
+    $unit = (($scale['kind'] ?? 'hours') === 'pt') ? 'PT hours' : 'hours';
     $min = rtrim(rtrim(number_format((float) $scale['min_hours'], 2, '.', ''), '0'), '.');
     if ($scale['max_hours'] === null) {
-        return $min . '+ hours';
+        return $min . '+ ' . $unit;
     }
     $max = rtrim(rtrim(number_format((float) $scale['max_hours'], 2, '.', ''), '0'), '.');
-    return $min . '-' . $max . ' hours';
+    return $min . '-' . $max . ' ' . $unit;
 }
 
 function format_bonus_amount(int $amount): string
@@ -3202,7 +3315,7 @@ function format_bonus_amount(int $amount): string
 
 function bonus_for_hours(float $hours, ?array $scales = null): int
 {
-    $scales ??= bonus_scales_all();
+    $scales ??= bonus_scales_all('hours');
     $amount = 0;
     foreach ($scales as $scale) {
         if ($hours + 0.00001 >= (float) $scale['min_hours']) {
@@ -3222,13 +3335,14 @@ function bonus_scale_by_id(int $id): ?array
     return null;
 }
 
-function assert_bonus_scale_available(float $minHours, ?float $maxHours, int $ignoreId = 0): void
+function assert_bonus_scale_available(string $kind, float $minHours, ?float $maxHours, int $ignoreId = 0): void
 {
+    $kind = normalize_bonus_scale_kind($kind);
     if ($maxHours !== null && $maxHours < $minHours) {
         throw new RuntimeException('The ending hours must be the same as or higher than the starting hours.');
     }
 
-    foreach (bonus_scales_all() as $scale) {
+    foreach (bonus_scales_all($kind) as $scale) {
         if ((int) $scale['id'] === $ignoreId) {
             continue;
         }
@@ -3245,17 +3359,19 @@ function assert_bonus_scale_available(float $minHours, ?float $maxHours, int $ig
     }
 }
 
-function add_bonus_scale(string $minHours, string $maxHours, string $amount): array
+function add_bonus_scale(string $minHours, string $maxHours, string $amount, string $kind = 'hours'): array
 {
+    $kind = normalize_bonus_scale_kind($kind);
     $min = parse_bonus_hours($minHours);
     $max = parse_bonus_hours($maxHours, true);
     $bonus = parse_bonus_amount($amount);
-    assert_bonus_scale_available((float) $min, $max);
+    assert_bonus_scale_available($kind, (float) $min, $max);
 
-    $stmt = db()->prepare('INSERT INTO bonus_scales (min_hours, max_hours, amount) VALUES (?, ?, ?)');
-    $stmt->execute([$min, $max, $bonus]);
+    $stmt = db()->prepare('INSERT INTO bonus_scales (kind, min_hours, max_hours, amount) VALUES (?, ?, ?, ?)');
+    $stmt->execute([$kind, $min, $max, $bonus]);
     return bonus_scale_by_id((int) db()->lastInsertId()) ?? [
         'id' => (int) db()->lastInsertId(),
+        'kind' => $kind,
         'min_hours' => (float) $min,
         'max_hours' => $max,
         'amount' => $bonus,
@@ -3264,18 +3380,21 @@ function add_bonus_scale(string $minHours, string $maxHours, string $amount): ar
 
 function update_bonus_scale(int $id, string $minHours, string $maxHours, string $amount): array
 {
-    if (bonus_scale_by_id($id) === null) {
+    $existing = bonus_scale_by_id($id);
+    if ($existing === null) {
         throw new RuntimeException('That bonus scale could not be found.');
     }
+    $kind = normalize_bonus_scale_kind((string) ($existing['kind'] ?? 'hours'));
     $min = parse_bonus_hours($minHours);
     $max = parse_bonus_hours($maxHours, true);
     $bonus = parse_bonus_amount($amount);
-    assert_bonus_scale_available((float) $min, $max, $id);
+    assert_bonus_scale_available($kind, (float) $min, $max, $id);
 
     $stmt = db()->prepare('UPDATE bonus_scales SET min_hours = ?, max_hours = ?, amount = ? WHERE id = ?');
     $stmt->execute([$min, $max, $bonus, $id]);
     return bonus_scale_by_id($id) ?? [
         'id' => $id,
+        'kind' => $kind,
         'min_hours' => (float) $min,
         'max_hours' => $max,
         'amount' => $bonus,
@@ -3284,24 +3403,101 @@ function update_bonus_scale(int $id, string $minHours, string $maxHours, string 
 
 function delete_bonus_scale(int $id): void
 {
-    if (bonus_scale_by_id($id) === null) {
+    $existing = bonus_scale_by_id($id);
+    if ($existing === null) {
         throw new RuntimeException('That bonus scale could not be found.');
     }
-    if (count(bonus_scales_all()) < 2) {
-        throw new RuntimeException('Keep at least one bonus scale.');
+    $kind = normalize_bonus_scale_kind((string) ($existing['kind'] ?? 'hours'));
+    if ($kind === 'hours' && count(bonus_scales_all('hours')) < 2) {
+        throw new RuntimeException('Keep at least one hours bonus scale.');
     }
     $stmt = db()->prepare('DELETE FROM bonus_scales WHERE id = ?');
     $stmt->execute([$id]);
 }
 
+function bonus_min_hours(): float
+{
+    $stmt = db()->prepare('SELECT value FROM store_meta WHERE name = ?');
+    $stmt->execute(['bonus_min_hours']);
+    $value = $stmt->fetchColumn();
+    if ($value === false || $value === null || $value === '') {
+        return 10.0;
+    }
+    return max(0, round((float) $value, 2));
+}
+
+function save_bonus_min_hours(string $hours): float
+{
+    $hours = trim($hours);
+    if ($hours === '' || !is_numeric($hours)) {
+        throw new RuntimeException('Enter the minimum hours required for a bonus.');
+    }
+    $parsed = round((float) $hours, 2);
+    if ($parsed < 0) {
+        throw new RuntimeException('Minimum hours cannot be negative.');
+    }
+    $stmt = db()->prepare('INSERT INTO store_meta (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)');
+    $stmt->execute(['bonus_min_hours', (string) $parsed]);
+    return $parsed;
+}
+
+function format_bonus_hours(float $hours): string
+{
+    return rtrim(rtrim(number_format($hours, 2, '.', ''), '0'), '.');
+}
+
+function eom_bonus_amount(): int
+{
+    $stmt = db()->prepare('SELECT value FROM store_meta WHERE name = ?');
+    $stmt->execute(['eom_bonus_amount']);
+    $value = $stmt->fetchColumn();
+    if ($value === false || $value === null || $value === '') {
+        return 0;
+    }
+    return max(0, (int) $value);
+}
+
+function save_eom_bonus_amount(string $amount): int
+{
+    $bonus = parse_bonus_amount($amount);
+    $stmt = db()->prepare('INSERT INTO store_meta (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)');
+    $stmt->execute(['eom_bonus_amount', (string) $bonus]);
+    return $bonus;
+}
+
+function eom_winner_ids_for_month(string $monthKey): array
+{
+    $ids = [];
+    foreach (eom_results_for_month($monthKey) as $winner) {
+        $ids[(int) $winner['employee_id']] = true;
+    }
+    return $ids;
+}
+
 function month_bonus_report(string $monthKey): array
 {
-    $scales = bonus_scales_all();
+    $hourScales = bonus_scales_all('hours');
+    $ptScales = bonus_scales_all('pt');
+    $eomAmount = eom_bonus_amount();
+    $eomWinners = eom_winner_ids_for_month($monthKey);
+    $minHours = bonus_min_hours();
     $rows = month_hours_report($monthKey);
     foreach ($rows as &$row) {
-        $row['bonus'] = bonus_for_hours((float) $row['hours'], $scales);
+        $hours = (float) $row['hours'];
+        $meetsMinimum = $hours + 0.00001 >= $minHours;
+        $hoursBonus = $meetsMinimum ? bonus_for_hours($hours, $hourScales) : 0;
+        $ptBonus = $meetsMinimum && $ptScales ? bonus_for_hours((float) ($row['pt_hours'] ?? 0), $ptScales) : 0;
+        $eomBonus = $meetsMinimum && isset($eomWinners[(int) $row['id']]) ? $eomAmount : 0;
+        $row['hours_bonus'] = $hoursBonus;
+        $row['pt_bonus'] = $ptBonus;
+        $row['eom_bonus'] = $eomBonus;
+        $row['bonus'] = $hoursBonus + $ptBonus + $eomBonus;
     }
     unset($row);
+    $rows = array_values(array_filter(
+        $rows,
+        static fn(array $row): bool => (int) ($row['bonus'] ?? 0) > 0
+    ));
     usort($rows, static fn(array $a, array $b): int => strnatcasecmp((string) $a['callsign'], (string) $b['callsign']));
     return $rows;
 }

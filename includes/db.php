@@ -291,9 +291,11 @@ function db_install(): void
     $pdo->exec(
         'CREATE TABLE IF NOT EXISTS bonus_scales (
             id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            kind VARCHAR(16) NOT NULL DEFAULT "hours",
             min_hours DECIMAL(8,2) NOT NULL,
             max_hours DECIMAL(8,2) NULL,
             amount INT NOT NULL,
+            INDEX (kind),
             INDEX (min_hours)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
@@ -307,11 +309,12 @@ function db_install(): void
     db_add_column('psych_patients', 'phone', 'VARCHAR(40) NOT NULL DEFAULT ""');
     db_add_column('psych_patients', 'thoughts', 'TEXT NULL');
     db_add_column('psych_patients', 'profile_complete', 'TINYINT(1) NOT NULL DEFAULT 1');
+    db_add_column('bonus_scales', 'kind', 'VARCHAR(16) NOT NULL DEFAULT "hours"');
 }
 
 function db_add_column(string $table, string $column, string $definition): void
 {
-    $allowed = ['employees', 'psych_patients'];
+    $allowed = ['employees', 'psych_patients', 'bonus_scales'];
     if (!in_array($table, $allowed, true) || !preg_match('/^[a-z_]+$/', $column)) {
         throw new RuntimeException('Unknown schema change.');
     }
