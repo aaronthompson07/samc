@@ -27,6 +27,7 @@ require_once __DIR__ . '/commissions.php';
 require_once __DIR__ . '/psych.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/audit.php';
+require_once __DIR__ . '/changelog.php';
 require_once __DIR__ . '/google.php';
 require_once __DIR__ . '/ai.php';
 require_once __DIR__ . '/layout.php';

@@ -45,6 +45,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             add_psych_note($patientId, (int) $user['id'], 'staff', (int) $user['id'], (string) ($_POST['note'] ?? ''), $visibleToPatient);
             $flash = $visibleToPatient ? 'Note saved and shared with the patient.' : 'Note saved on the chart only.';
             audit_log('Added psych note', $visibleToPatient ? 'Added a psych note visible to the patient.' : 'Added a psych chart note.');
+        } elseif ($action === 'mark_note_seen') {
+            mark_psych_note_seen((string) ($_POST['note_id'] ?? ''), $patientId);
+            $flash = 'Patient note marked as seen.';
+            audit_log('Marked psych note seen', 'Marked a patient note as seen.');
+        } elseif ($action === 'mark_patient_notes_seen') {
+            $marked = mark_psych_patient_notes_seen($patientId);
+            $flash = $marked === 1 ? 'Patient note marked as seen.' : $marked . ' patient notes marked as seen.';
+            audit_log('Marked psych notes seen', $flash);
         } elseif ($action === 'set_note_visibility') {
             $visibleToPatient = ((string) ($_POST['visible_to_patient'] ?? '')) === '1';
             set_psych_note_visibility((string) ($_POST['note_id'] ?? ''), $patientId, (int) $user['id'], $visibleToPatient);
@@ -242,7 +250,17 @@ render_header('Psych chart', 'psych', $user);
         <?php endif; ?>
 
         <div class="panel psych-notes-panel">
-          <h2>Chart notes</h2>
+          <?php $unreadPatientNotes = psych_unread_patient_notes_for_patient($patientId); ?>
+          <div class="section-head">
+            <h2>Chart notes</h2>
+            <?php if ($unreadPatientNotes && !$viewOnly): ?>
+              <form method="post">
+                <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="mark_patient_notes_seen">
+                <button class="btn btn-secondary" type="submit">Mark patient notes as seen</button>
+              </form>
+            <?php endif; ?>
+          </div>
           <?php if (!$notes): ?>
             <p class="empty-note">No notes on this chart yet.</p>
           <?php else: ?>
@@ -250,18 +268,33 @@ render_header('Psych chart', 'psych', $user);
               <?php foreach ($notes as $note): ?>
                 <?php
                   $fromPatient = ($note['author_type'] ?? '') === 'patient';
+                  $unreadFromPatient = psych_note_unread_from_patient($note);
                   $author = $fromPatient
                     ? ($patient['name'] . ' · patient')
                     : ((employee_by_id((int) ($note['author_id'] ?? 0))['name'] ?? 'Provider') . ' · provider');
                 ?>
                 <?php $visibleToPatient = psych_note_visible_to_patient($note); ?>
-                <article class="psych-note <?= $fromPatient ? 'from-patient' : 'from-staff' ?>">
+                <article class="psych-note <?= $fromPatient ? 'from-patient' : 'from-staff' ?><?= $unreadFromPatient ? ' unread' : '' ?>">
                   <div class="staff-top">
                     <strong><?= h($author) ?></strong>
                     <span class="muted"><?= h(format_psych_datetime($note['created_at'] ?? null)) ?></span>
                   </div>
                   <p><?= nl2br(h($note['body'] ?? '')) ?></p>
-                  <?php if (!$fromPatient): ?>
+                  <?php if ($fromPatient): ?>
+                    <div class="psych-note-share">
+                      <span class="duty-pill <?= $unreadFromPatient ? 'off' : 'on' ?>">
+                        <?= $unreadFromPatient ? 'Unread' : 'Seen' ?>
+                      </span>
+                      <?php if ($unreadFromPatient && !$viewOnly): ?>
+                        <form method="post">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="mark_note_seen">
+                          <input type="hidden" name="note_id" value="<?= h($note['id'] ?? '') ?>">
+                          <button class="btn btn-secondary edit-toggle" type="submit">Mark as seen</button>
+                        </form>
+                      <?php endif; ?>
+                    </div>
+                  <?php else: ?>
                     <div class="psych-note-share">
                       <span class="duty-pill <?= $visibleToPatient ? 'on' : 'off' ?>">
                         <?= $visibleToPatient ? 'Patient can see this' : 'Chart only' ?>

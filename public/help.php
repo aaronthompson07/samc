@@ -1,0 +1,269 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/includes/bootstrap.php';
+
+$patient = current_patient();
+$user = current_user();
+$identity = staff_google_identity();
+if ($patient === null && $user === null && $identity === null) {
+    header('Location: index.php');
+    exit;
+}
+
+$isPatient = $patient !== null && $user === null && $identity === null;
+$staff = $user ?? ($identity ? unclaimed_staff_user($identity) : null);
+$unclaimed = $staff && !empty($staff['unclaimed']);
+$isHighCommand = $staff && employee_is_high_command($staff);
+$isMedicalBoard = $staff && employee_is_medical_board($staff);
+$canFto = $staff && employee_can_view_fto_signoff($staff);
+$canPsych = $staff && employee_can_view_psych($staff);
+$canAdmin = $staff && employee_can_view_admin($staff);
+$canVote = $staff && employee_can_vote_eom($staff);
+
+if ($isPatient) {
+    render_patient_header('Help', $patient);
+} else {
+    render_header('Help', 'help', $staff ?? unclaimed_staff_user([]));
+}
+?>
+<section class="page-hero">
+  <div class="wrap">
+    <p class="eyebrow">Portal guide</p>
+    <h1>Help</h1>
+    <p class="lead">This guide walks through each part of the SAMC site and how to use it. All times on the portal are Eastern.</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap help-layout">
+    <nav class="panel help-toc" aria-label="Help topics">
+      <?php if ($isPatient): ?>
+        <a href="#patient-care">My care</a>
+        <a href="#patient-notes">Notes and appointments</a>
+        <a href="#help-more">Change log and sign out</a>
+      <?php else: ?>
+        <a href="#getting-started">Getting started</a>
+        <a href="#header-menu">Header and menu</a>
+        <?php if ($unclaimed): ?>
+          <a href="#claim-roster">Claim roster</a>
+        <?php else: ?>
+          <a href="#home">Home</a>
+          <a href="#roster">Staff Roster</a>
+          <a href="#sops">SOPs</a>
+          <a href="#timeclock">Timeclock</a>
+          <a href="#calendar">Calendar</a>
+          <a href="#meetings">Meetings</a>
+          <a href="#vote">Vote</a>
+          <a href="#cert-request">Cert Request</a>
+          <?php if ($canFto): ?><a href="#fto">FTO</a><?php endif; ?>
+          <a href="#reports">Reports</a>
+          <a href="#commissions">Commissions</a>
+          <?php if ($canPsych): ?><a href="#psych">Psych</a><?php endif; ?>
+          <?php if ($canAdmin): ?><a href="#admin">Admin</a><?php endif; ?>
+        <?php endif; ?>
+        <a href="#help-more">Change log</a>
+      <?php endif; ?>
+    </nav>
+
+    <div class="help-stack">
+      <?php if ($isPatient): ?>
+        <article class="panel" id="patient-care">
+          <h2>My care</h2>
+          <ul>
+            <li>Sign in with Google on the patient side of the login page.</li>
+            <li>On first sign-in, complete your profile with your character name, phone, and current thoughts.</li>
+            <li>Choose a psych provider. After that, your chart stays with that provider unless the hospital changes it.</li>
+          </ul>
+        </article>
+        <article class="panel" id="patient-notes">
+          <h2>Notes and appointments</h2>
+          <ul>
+            <li>Send a note to your provider from My care. Your provider can mark that note as seen.</li>
+            <li>You only see provider notes that were shared with you. Chart-only notes stay with staff.</li>
+            <li>Request an appointment with a date, Eastern time, and a short reason. Watch My care for scheduled, declined, or completed visits.</li>
+          </ul>
+        </article>
+      <?php else: ?>
+        <article class="panel" id="getting-started">
+          <h2>Getting started</h2>
+          <ul>
+            <li>Open the login page and choose staff sign-in with Google.</li>
+            <li>If your Google account is not linked yet, claim your roster spot. ER-1 through ER-8 and Medical Board claims wait for High Command approval.</li>
+            <li>Use Sign out in the header when you are done. The live clock in the header is Eastern time.</li>
+          </ul>
+        </article>
+
+        <article class="panel" id="header-menu">
+          <h2>Header and menu</h2>
+          <ul>
+            <li>The left menu opens each section. On a phone, use the menu button in the header.</li>
+            <li>On duty / Off duty shows whether you currently have an open timeclock punch.</li>
+            <li>A number in parentheses means work is waiting: unpaid bonuses or commissions, open FTOs, or unread psych notes.</li>
+            <li>Vote shows <strong>!</strong> when you still need to vote this month, and a checkbox when you already voted.</li>
+          </ul>
+        </article>
+
+        <?php if ($unclaimed): ?>
+          <article class="panel" id="claim-roster">
+            <h2>Claim roster</h2>
+            <ul>
+              <li>Pick your name from the unclaimed roster and submit the claim.</li>
+              <li>If the spot needs approval, wait for High Command. You can cancel a pending claim from the same page.</li>
+              <li>Until the claim is finished you can still open Staff Roster, SOPs, Change log, and Help.</li>
+            </ul>
+          </article>
+        <?php else: ?>
+          <article class="panel" id="home">
+            <h2>Home</h2>
+            <ul>
+              <li>Home shows last month’s Employee of the Month, the photo carousel, your duty status, and your hours for this month.</li>
+              <li>Hours include regular hours and prime time hours from 7:00 PM to 10:00 PM Eastern.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="roster">
+            <h2>Staff Roster</h2>
+            <ul>
+              <li>The roster is grouped by rank, from High Command through Volunteer, plus Spec Ops and Medical Board.</li>
+              <li>Each person shows their callsign, name, and certifications. Use the group chips to jump down the page.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="sops">
+            <h2>SOPs</h2>
+            <ul>
+              <li>Open the SOP book to read hospital procedures. Use the contents list to jump to a chapter.</li>
+              <li>High Command edits the SOP book from Admin.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="timeclock">
+            <h2>Timeclock</h2>
+            <ul>
+              <li>Clock in when you take duty and clock out before you leave. You can only have one open punch at a time.</li>
+              <li>The monthly sheet lists your punches, total hours, and prime time hours.</li>
+              <li>If you missed a punch or need a correction, add or edit it and write a reason of at least 8 characters.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="calendar">
+            <h2>Calendar</h2>
+            <ul>
+              <li>The hospital calendar shows events and meetings for the selected month. Click a day to read that day’s items.</li>
+              <li>High Command can add or remove calendar items. Other staff can view them.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="meetings">
+            <h2>Meetings</h2>
+            <ul>
+              <li>Meetings holds the posted monthly meeting notes. Filter by month if you need an older set.</li>
+              <li>High Command posts and edits meeting notes from Admin.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="vote">
+            <h2>Vote</h2>
+            <ul>
+              <li>Vote once each month for Employee of the Month. You cannot vote for yourself.</li>
+              <?php if ($canVote): ?>
+                <li>If the Vote menu shows <strong>!</strong>, you have not voted yet. After you submit, the menu shows a checkbox.</li>
+              <?php else: ?>
+                <li>Medical Board can view the vote page. Voting is for SAMC staff.</li>
+              <?php endif; ?>
+              <li>The winner is posted from the previous month’s votes and appears on Home.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="cert-request">
+            <h2>Cert Request</h2>
+            <ul>
+              <li>Apply for FTO, Surgeon, Psych, Mountain Rescue, Dive Certification, or Flight Certification.</li>
+              <li>Write at least 20 characters explaining why you are applying. You can only have one open request per track.</li>
+              <li>After you submit, a current FTO signs off each required demonstration.</li>
+            </ul>
+          </article>
+
+          <?php if ($canFto): ?>
+            <article class="panel" id="fto">
+              <h2>FTO</h2>
+              <ul>
+                <li>FTO lists submitted certification requests and their progress. The menu number is the count of open requests.</li>
+                <li>Open a trainee to review the checklist. Current FTOs can sign off demonstrated items. You cannot sign off your own request.</li>
+                <?php if ($isMedicalBoard): ?>
+                  <li>Medical Board can review requests and checklists. Sign-offs stay with current FTOs.</li>
+                <?php endif; ?>
+              </ul>
+            </article>
+          <?php endif; ?>
+
+          <article class="panel" id="reports">
+            <h2>Reports</h2>
+            <ul>
+              <li>Paste a staff report and run it through Gemini to clean spelling and formatting.</li>
+              <li>Names, callsigns, times, and facts stay as written. High Command saves the Gemini key in Admin.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="commissions">
+            <h2>Commissions</h2>
+            <ul>
+              <li>Add each receipt with an ID like LSA 496 909 120 79, a discount percent, and item quantities.</li>
+              <li>Keep building the batch, then submit the receipts together. Duplicate receipt IDs are blocked.</li>
+              <li>Commission is a percent of commissionable sales after the discount. Medical Misuse does not earn commission.</li>
+              <li>Past submissions show whether High Command has marked them paid.</li>
+            </ul>
+          </article>
+
+          <?php if ($canPsych): ?>
+            <article class="panel" id="psych">
+              <h2>Psych</h2>
+              <ul>
+                <li>Psych providers see assigned patients and can claim an unassigned chart.</li>
+                <li>Open a chart to add conditions, write notes, share or hide provider notes, and schedule appointments.</li>
+                <li>Patient notes start as unread. Mark one note or all patient notes as seen. The Psych menu number is the unread count.</li>
+                <li>Use the psych calendar to see requested and scheduled appointments. All appointment times are Eastern.</li>
+                <?php if ($isMedicalBoard): ?>
+                  <li>Medical Board can open every psych chart. Those pages are view-only.</li>
+                <?php endif; ?>
+              </ul>
+            </article>
+          <?php endif; ?>
+
+          <?php if ($canAdmin): ?>
+            <article class="panel" id="admin">
+              <h2>Admin</h2>
+              <ul>
+                <li>Admin is for High Command and Medical Board. The Admin menu number is unpaid bonuses plus unpaid commissions.</li>
+                <li>Track tasks holds the FTO and certification checklists.</li>
+                <li>Hours report shows monthly hours and prime time hours by group. Open a name to review punches. High Command can edit a punch with a reason.</li>
+                <li>Monthly bonuses lists staff who earned a bonus. High Command marks each bonus paid or unpaid.</li>
+                <li>Bonus scales sets hours and PT payouts, the Employee of the Month amount, and the minimum hours required for any bonus.</li>
+                <li>Commission setup sets the commission percent and catalog items. Commissions lists submitted batches. High Command marks them paid or unpaid.</li>
+                <li>Logs records who did what and when. Certifications lets High Command add or remove certs. Roster is where staff are added, moved, or removed.</li>
+                <li>Pending approvals holds claims that need High Command. Employee notes stores disciplinary notes and points.</li>
+                <?php if ($isHighCommand || $isMedicalBoard): ?>
+                  <li>High Command also manages meeting notes, carousel photos, SOPs, the Gemini key, and new change log versions. Medical Board can view those pages.</li>
+                <?php endif; ?>
+                <?php if ($isMedicalBoard): ?>
+                  <li>Medical Board can view Admin. Those pages cannot be changed from a Medical Board account.</li>
+                <?php endif; ?>
+              </ul>
+            </article>
+          <?php endif; ?>
+        <?php endif; ?>
+      <?php endif; ?>
+
+      <article class="panel" id="help-more">
+        <h2>Change log and version</h2>
+        <ul>
+          <li>The footer version opens the Change log. That page lists every portal update and the version it shipped in.</li>
+          <li>If something on this Help page does not match the screen, check the Change log for a newer update.</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+<?php
+render_footer();

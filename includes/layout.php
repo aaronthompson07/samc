@@ -10,6 +10,24 @@ function render_header(string $title, string $active, array $user, string $admin
         $adminSection = (string) ($_GET['section'] ?? 'tasks');
     }
     $showAdminExtras = $adminMenu && (employee_is_high_command($user) || employee_is_medical_board($user));
+    $unpaidBonusCount = 0;
+    $unpaidCommissionCount = 0;
+    $openFtoCount = 0;
+    $unreadPsychCount = 0;
+    if (!$unclaimed) {
+        if ($adminMenu || employee_can_view_admin($user)) {
+            $unpaidBonusCount = unpaid_bonus_count();
+            $unpaidCommissionCount = unpaid_commission_count();
+        }
+        if (!$adminMenu && employee_can_view_fto_signoff($user)) {
+            $openFtoCount = open_fto_count();
+        }
+        if (!$adminMenu && employee_can_view_psych($user)) {
+            $unreadPsychCount = psych_unread_patient_note_count($user);
+        }
+    }
+    $canVote = !$unclaimed && employee_can_vote_eom($user);
+    $hasVoted = $canVote && eom_vote_for_voter((int) $user['id'], current_month_key()) !== null;
     ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -35,6 +53,7 @@ function render_header(string $title, string $active, array $user, string $admin
         </span>
       </a>
       <div class="header-actions">
+        <time class="header-clock" data-live-clock datetime="<?= h((new DateTimeImmutable('now'))->format('c')) ?>"><?= h(format_live_clock()) ?></time>
         <?php if (!$unclaimed): ?>
           <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>
         <?php endif; ?>
@@ -53,11 +72,12 @@ function render_header(string $title, string $active, array $user, string $admin
           <p class="nav-label">Admin</p>
           <a href="admin.php?section=tasks" <?= $adminSection === 'tasks' ? 'aria-current="page"' : '' ?>>Track tasks</a>
           <a href="admin.php?section=hours" <?= $adminSection === 'hours' ? 'aria-current="page"' : '' ?>>Hours report</a>
-          <a href="admin.php?section=bonuses" <?= $adminSection === 'bonuses' ? 'aria-current="page"' : '' ?>>Monthly bonuses</a>
+          <a href="admin.php?section=bonuses" <?= $adminSection === 'bonuses' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Monthly bonuses', $unpaidBonusCount)) ?></a>
           <a href="admin.php?section=bonus-scales" <?= $adminSection === 'bonus-scales' ? 'aria-current="page"' : '' ?>>Bonus scales</a>
           <a href="admin.php?section=commission-setup" <?= $adminSection === 'commission-setup' ? 'aria-current="page"' : '' ?>>Commission setup</a>
-          <a href="admin.php?section=commissions" <?= $adminSection === 'commissions' ? 'aria-current="page"' : '' ?>>Commissions</a>
+          <a href="admin.php?section=commissions" <?= $adminSection === 'commissions' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Commissions', $unpaidCommissionCount)) ?></a>
           <a href="admin.php?section=logs" <?= $adminSection === 'logs' ? 'aria-current="page"' : '' ?>>Logs</a>
+          <a href="admin.php?section=changelog" <?= $adminSection === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
           <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
           <a href="admin.php?section=roster" <?= $adminSection === 'roster' ? 'aria-current="page"' : '' ?>>Roster</a>
           <a href="admin.php?section=approvals" <?= $adminSection === 'approvals' ? 'aria-current="page"' : '' ?>>Pending approvals</a>
@@ -72,6 +92,8 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="claim.php" <?= $active === 'claim' ? 'aria-current="page"' : '' ?>>Claim roster</a>
           <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
           <a href="sops.php" <?= $active === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
+          <a href="changelog.php" <?= $active === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
+          <a href="help.php" <?= $active === 'help' ? 'aria-current="page"' : '' ?>>Help</a>
         <?php else: ?>
           <a href="dashboard.php" <?= $active === 'dashboard' ? 'aria-current="page"' : '' ?>>Home</a>
           <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
@@ -79,18 +101,29 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="timeclock.php" <?= $active === 'timeclock' ? 'aria-current="page"' : '' ?>>Timeclock</a>
           <a href="calendar.php" <?= $active === 'calendar' ? 'aria-current="page"' : '' ?>>Calendar</a>
           <a href="meetings.php" <?= $active === 'meetings' ? 'aria-current="page"' : '' ?>>Meetings</a>
-          <a href="vote.php" <?= $active === 'vote' ? 'aria-current="page"' : '' ?>>Vote</a>
+          <a href="vote.php" <?= $active === 'vote' ? 'aria-current="page"' : '' ?>>
+            <span>Vote</span>
+            <?php if ($canVote): ?>
+              <?php if ($hasVoted): ?>
+                <span class="nav-mark done" title="You already voted this month" aria-label="You already voted this month">☑</span>
+              <?php else: ?>
+                <span class="nav-mark need" title="You still need to vote this month" aria-label="You still need to vote this month">!</span>
+              <?php endif; ?>
+            <?php endif; ?>
+          </a>
           <a href="cert-request.php" <?= $active === 'cert-request' ? 'aria-current="page"' : '' ?>>Cert Request</a>
           <?php if (employee_can_view_fto_signoff($user)): ?>
-            <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>>FTO</a>
+            <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('FTO', $openFtoCount)) ?></a>
           <?php endif; ?>
           <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
           <a href="commissions.php" <?= $active === 'commissions' ? 'aria-current="page"' : '' ?>>Commissions</a>
+          <a href="changelog.php" <?= $active === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
+          <a href="help.php" <?= $active === 'help' ? 'aria-current="page"' : '' ?>>Help</a>
           <?php if (employee_can_view_psych($user)): ?>
-            <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>>Psych</a>
+            <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Psych', $unreadPsychCount)) ?></a>
           <?php endif; ?>
           <?php if (employee_can_view_admin($user)): ?>
-            <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>>Admin</a>
+            <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Admin', $unpaidBonusCount + $unpaidCommissionCount)) ?></a>
           <?php endif; ?>
         <?php endif; ?>
       </nav>
@@ -141,6 +174,7 @@ function render_patient_header(string $title, array $patient): void
         </span>
       </a>
       <div class="header-actions">
+        <time class="header-clock" data-live-clock datetime="<?= h((new DateTimeImmutable('now'))->format('c')) ?>"><?= h(format_live_clock()) ?></time>
         <a class="nav-cta" href="logout.php">Sign out</a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
           <span></span>
@@ -151,7 +185,10 @@ function render_patient_header(string $title, array $patient): void
   <div class="portal-shell">
     <aside class="side-nav" id="site-nav">
       <nav class="nav" aria-label="Patient sections">
-        <a href="patient.php" aria-current="page">My care</a>
+        <?php $patientScript = basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')); ?>
+        <a href="patient.php" <?= $patientScript !== 'changelog.php' ? 'aria-current="page"' : '' ?>>My care</a>
+        <a href="changelog.php" <?= $patientScript === 'changelog.php' ? 'aria-current="page"' : '' ?>>Change log</a>
+        <a href="help.php" <?= $patientScript === 'help.php' ? 'aria-current="page"' : '' ?>>Help</a>
       </nav>
     </aside>
     <div class="portal-main">
@@ -171,7 +208,7 @@ function render_footer(): void
       </main>
       <footer class="site-footer">
         <div class="wrap legal">
-          <span>San Andreas Medical Center · Internal staff systems</span>
+          <span>San Andreas Medical Center · Internal staff systems · <a href="changelog.php">v<?= h(portal_version()) ?></a></span>
           <span><a href="privacy.php">Privacy Policy</a> · <a href="terms.php">Terms of Service</a></span>
         </div>
       </footer>

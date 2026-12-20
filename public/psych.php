@@ -86,6 +86,10 @@ render_header('Psych', 'psych', $user);
                   <span class="duty-pill on"><?= h($patient['username']) ?></span>
                 </div>
                 <p><?= count($patient['conditions'] ?? []) ?> conditions on file</p>
+                <?php $unreadNotes = count(psych_unread_patient_notes_for_patient((int) $patient['id'])); ?>
+                <?php if ($unreadNotes > 0): ?>
+                  <p class="pay-status unpaid"><?= h(nav_item_label('Unread patient notes', $unreadNotes)) ?></p>
+                <?php endif; ?>
                 <a class="btn btn-secondary" href="psych-patient.php?id=<?= h((string) $patient['id']) ?>">Open chart</a>
               </article>
             <?php endforeach; ?>

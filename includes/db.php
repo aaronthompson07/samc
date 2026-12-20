@@ -200,6 +200,7 @@ function db_install(): void
             author_id INT UNSIGNED NOT NULL,
             body TEXT NOT NULL,
             visible_to_patient TINYINT(1) NOT NULL DEFAULT 1,
+            seen_by_provider TINYINT(1) NOT NULL DEFAULT 0,
             created_at VARCHAR(32) NOT NULL,
             INDEX (patient_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
@@ -381,6 +382,18 @@ function db_install(): void
             INDEX (actor_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS changelog_entries (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            version VARCHAR(20) NOT NULL,
+            released_on CHAR(10) NOT NULL,
+            title VARCHAR(160) NOT NULL,
+            details TEXT NOT NULL,
+            created_at VARCHAR(32) NOT NULL,
+            UNIQUE KEY version (version),
+            INDEX (released_on)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
 
     db_add_column('employees', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
     db_add_column('employees', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');
@@ -395,11 +408,12 @@ function db_install(): void
     db_add_column('commission_submissions', 'paid', 'TINYINT(1) NOT NULL DEFAULT 0');
     db_add_column('commission_submissions', 'paid_at', 'VARCHAR(32) NULL');
     db_add_column('commission_submissions', 'paid_by', 'INT UNSIGNED NULL');
+    db_add_column('psych_notes', 'seen_by_provider', 'TINYINT(1) NOT NULL DEFAULT 0');
 }
 
 function db_add_column(string $table, string $column, string $definition): void
 {
-    $allowed = ['employees', 'psych_patients', 'bonus_scales', 'commission_submissions'];
+    $allowed = ['employees', 'psych_patients', 'bonus_scales', 'commission_submissions', 'psych_notes'];
     if (!in_array($table, $allowed, true) || !preg_match('/^[a-z_]+$/', $column)) {
         throw new RuntimeException('Unknown schema change.');
     }
@@ -865,6 +879,7 @@ function db_load_psych(): array
             'author_id' => (int) $row['author_id'],
             'body' => (string) $row['body'],
             'visible_to_patient' => (int) $row['visible_to_patient'] === 1,
+            'seen_by_provider' => (int) ($row['seen_by_provider'] ?? 0) === 1,
             'created_at' => (string) $row['created_at'],
         ];
     }
@@ -939,19 +954,22 @@ function db_save_psych(array $data): void
 
     $noteInsert = $pdo->prepare(
         'INSERT INTO psych_notes (
-            id, patient_id, provider_id, author_type, author_id, body, visible_to_patient, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            id, patient_id, provider_id, author_type, author_id, body, visible_to_patient, seen_by_provider, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     foreach ($data['notes'] ?? [] as $note) {
         $visible = array_key_exists('visible_to_patient', $note) ? !empty($note['visible_to_patient']) : true;
+        $authorType = (string) ($note['author_type'] ?? '');
+        $seen = $authorType !== 'patient' || !empty($note['seen_by_provider']);
         $noteInsert->execute([
             (string) ($note['id'] ?? ''),
             (int) ($note['patient_id'] ?? 0),
             (int) ($note['provider_id'] ?? 0),
-            (string) ($note['author_type'] ?? ''),
+            $authorType,
             (int) ($note['author_id'] ?? 0),
             (string) ($note['body'] ?? ''),
             $visible ? 1 : 0,
+            $seen ? 1 : 0,
             (string) ($note['created_at'] ?? ''),
         ]);
     }

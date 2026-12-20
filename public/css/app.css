@@ -107,6 +107,13 @@ p { margin: 0 0 1em; }
   align-items: center;
   gap: 12px;
 }
+.header-clock {
+  color: var(--ice);
+  font-weight: 700;
+  font-size: 0.86rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
 .portal-shell {
   display: grid;
@@ -172,7 +179,22 @@ p { margin: 0 0 1em; }
   border-radius: 12px;
   font-weight: 600;
   font-size: 0.95rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
+.nav-mark {
+  flex: 0 0 auto;
+  min-width: 1.15rem;
+  text-align: center;
+  font-weight: 800;
+  line-height: 1;
+}
+.nav-mark.need { color: var(--pink-soft); }
+.nav-mark.done { color: var(--cyan); }
+.nav a:hover .nav-mark,
+.nav a[aria-current="page"] .nav-mark { color: var(--navy-950); }
 .nav a:hover,
 .nav a[aria-current="page"] {
   color: var(--navy-950);
@@ -375,6 +397,26 @@ textarea { min-height: 110px; resize: vertical; }
 .psych-condition-list { display: grid; gap: 14px; }
 .psych-patient-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .psych-section-gap { margin-top: 28px; }
+.changelog-stack { display: grid; gap: 16px; }
+.help-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.help-toc {
+  position: sticky;
+  top: calc(var(--header-h) + 16px);
+  display: grid;
+  gap: 6px;
+}
+.help-toc a { color: var(--cyan); font-weight: 700; }
+.help-stack { display: grid; gap: 16px; }
+.help-stack h2 { margin-top: 0; }
+.help-stack ul { margin: 8px 0 0; padding-left: 1.2rem; }
+.help-stack li { margin: 0.35rem 0; }
+.changelog-entry h2 { margin: 0; }
+.changelog-entry p:last-child { margin-bottom: 0; }
 .psych-inline-form { margin-top: 18px; }
 .psych-condition {
   display: flex;
@@ -393,6 +435,7 @@ textarea { min-height: 110px; resize: vertical; }
   background: rgba(0, 24, 72, 0.45);
 }
 .psych-note.from-patient { border-color: rgba(248, 152, 200, 0.35); }
+.psych-note.unread { border-color: var(--pink-soft); box-shadow: var(--shadow-pink); }
 .psych-note p { margin: 8px 0 0; }
 .psych-note-share {
   display: flex;
@@ -1366,6 +1409,7 @@ textarea { min-height: 110px; resize: vertical; }
     position: static;
     max-height: none;
   }
+  .help-layout,
   .book-layout,
   .timeclock-top,
   .fto-top,
@@ -1442,6 +1486,7 @@ textarea { min-height: 110px; resize: vertical; }
   .brand-text strong { font-size: 0.92rem; }
   .brand-text span { font-size: 0.62rem; letter-spacing: 0.1em; }
   .header-actions { gap: 8px; flex-shrink: 0; }
+  .header-clock { font-size: 0.68rem; }
   .duty-pill { padding: 5px 8px; font-size: 0.68rem; }
   .nav-cta { padding: 7px 10px; font-size: 0.85rem; }
   .menu-toggle { width: 40px; height: 40px; }

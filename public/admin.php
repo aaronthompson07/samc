@@ -12,7 +12,7 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
@@ -470,6 +470,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 audit_log('Deleted meeting notes', 'Deleted meeting notes.');
             }
             $section = 'meetings';
+        } elseif ($action === 'add_changelog_entry') {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can add change log entries.');
+            }
+            $created = add_changelog_entry(
+                (string) ($_POST['version'] ?? ''),
+                (string) ($_POST['released_on'] ?? ''),
+                (string) ($_POST['title'] ?? ''),
+                (string) ($_POST['details'] ?? '')
+            );
+            $_SESSION['admin_flash'] = 'Change log entry added for v' . $created['version'] . '.';
+            audit_log('Added change log entry', 'Added change log v' . $created['version'] . ': ' . $created['title'] . '.');
+            header('Location: admin.php?section=changelog');
+            exit;
         }
         if ($error === '' && $section === 'roster' && $flash !== '') {
             $_SESSION['admin_flash'] = $flash;
@@ -508,6 +522,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $sopId = (string) ($_POST['id'] ?? '');
                 $editingSop = sop_by_id($sopId);
             }
+        }
+        if ($action === 'add_changelog_entry' && $isHighCommand) {
+            $section = 'changelog';
         }
         if (in_array($action, ['add_meeting_note', 'edit_meeting_note', 'delete_meeting_note'], true) && $isHighCommand) {
             $section = 'meetings';
@@ -620,6 +637,7 @@ foreach ($commissionSubmissions as $commissionSubmissionRow) {
     }
 }
 $auditLogs = $section === 'logs' ? audit_logs_all() : [];
+$changelogEntries = $section === 'changelog' ? changelog_all() : [];
 $eomWinners = eom_results_for_month($monthKey);
 $hoursByGroup = [];
 foreach ($groups as $groupKey => $groupLabel) {
@@ -2093,6 +2111,52 @@ render_header('Admin', 'admin', $user, $section);
           <?php endif; ?>
         <?php endif; ?>
       </section>
+    <?php elseif ($section === 'changelog'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Change log</p>
+          <h2>Portal versions</h2>
+        </div>
+        <p>Current version v<?= h(portal_version()) ?></p>
+      </div>
+      <p class="muted">Staff can read this history from Change log. High Command can add a new version when the next update goes out.</p>
+      <?php if ($canEdit && $isHighCommand): ?>
+        <form class="panel form" method="post">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="add_changelog_entry">
+          <h2>Add a version</h2>
+          <div class="form-row">
+            <label>Version
+              <input type="text" name="version" required placeholder="1.0.28">
+            </label>
+            <label>Release date
+              <input type="date" name="released_on" required value="<?= h(date('Y-m-d')) ?>">
+            </label>
+          </div>
+          <label>Title
+            <input type="text" name="title" required maxlength="160">
+          </label>
+          <label>Details
+            <textarea name="details" rows="4" required maxlength="4000"></textarea>
+          </label>
+          <button class="btn btn-primary" type="submit">Add entry</button>
+        </form>
+      <?php endif; ?>
+      <div class="changelog-stack">
+        <?php foreach ($changelogEntries as $entry): ?>
+          <article class="panel changelog-entry">
+            <div class="section-head">
+              <div>
+                <p class="eyebrow">v<?= h($entry['version']) ?></p>
+                <h2><?= h($entry['title']) ?></h2>
+              </div>
+              <p><?= h((new DateTimeImmutable($entry['released_on']))->format('M j, Y')) ?></p>
+            </div>
+            <p><?= nl2br(h($entry['details'])) ?></p>
+          </article>
+        <?php endforeach; ?>
+      </div>
+
     <?php elseif ($section === 'logs'): ?>
       <div class="section-head">
         <div>

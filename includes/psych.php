@@ -155,6 +155,7 @@ function complete_psych_profile(int $patientId, string $firstName, string $lastN
                 'author_id' => $patientId,
                 'body' => "Intake thoughts for evaluation:\n" . $thoughts,
                 'visible_to_patient' => true,
+                'seen_by_provider' => false,
                 'created_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
             ];
         }
@@ -252,6 +253,102 @@ function psych_notes_visible_to_patient(int $patientId): array
         psych_notes_for_patient($patientId),
         static fn(array $note): bool => psych_note_visible_to_patient($note)
     ));
+}
+
+function psych_note_unread_from_patient(array $note): bool
+{
+    return ($note['author_type'] ?? '') === 'patient' && empty($note['seen_by_provider']);
+}
+
+function psych_unread_patient_notes_for_patient(int $patientId): array
+{
+    return array_values(array_filter(
+        psych_notes_for_patient($patientId),
+        static fn(array $note): bool => psych_note_unread_from_patient($note)
+    ));
+}
+
+function psych_unread_patient_note_count(array $user): int
+{
+    if (!employee_can_view_psych($user)) {
+        return 0;
+    }
+
+    $viewAll = employee_is_medical_board($user);
+    $patients = [];
+    foreach (psych_patients() as $patient) {
+        $patients[(int) $patient['id']] = $patient;
+    }
+
+    $count = 0;
+    foreach (psych_data()['notes'] as $note) {
+        if (!psych_note_unread_from_patient($note)) {
+            continue;
+        }
+        $patient = $patients[(int) ($note['patient_id'] ?? 0)] ?? null;
+        if ($patient === null) {
+            continue;
+        }
+        if ($viewAll || (int) ($patient['provider_id'] ?? 0) === (int) $user['id']) {
+            $count++;
+        }
+    }
+    return $count;
+}
+
+function mark_psych_note_seen(string $noteId, int $patientId): void
+{
+    $found = false;
+    foreach (psych_data()['notes'] as $note) {
+        if ((string) ($note['id'] ?? '') !== $noteId) {
+            continue;
+        }
+        if ((int) ($note['patient_id'] ?? 0) !== $patientId) {
+            throw new RuntimeException('That note belongs to another chart.');
+        }
+        if (($note['author_type'] ?? '') !== 'patient') {
+            throw new RuntimeException('Only patient notes can be marked as seen.');
+        }
+        $found = true;
+        break;
+    }
+    if (!$found) {
+        throw new RuntimeException('That note could not be found.');
+    }
+
+    psych_update(static function (array $data) use ($noteId, $patientId): array {
+        foreach ($data['notes'] as &$note) {
+            if ((string) ($note['id'] ?? '') !== $noteId) {
+                continue;
+            }
+            if ((int) ($note['patient_id'] ?? 0) !== $patientId) {
+                continue;
+            }
+            $note['seen_by_provider'] = true;
+        }
+        unset($note);
+        return $data;
+    });
+}
+
+function mark_psych_patient_notes_seen(int $patientId): int
+{
+    $marked = 0;
+    psych_update(static function (array $data) use ($patientId, &$marked): array {
+        foreach ($data['notes'] as &$note) {
+            if ((int) ($note['patient_id'] ?? 0) !== $patientId) {
+                continue;
+            }
+            if (($note['author_type'] ?? '') !== 'patient' || !empty($note['seen_by_provider'])) {
+                continue;
+            }
+            $note['seen_by_provider'] = true;
+            $marked++;
+        }
+        unset($note);
+        return $data;
+    });
+    return $marked;
 }
 
 function psych_appointments_for_patient(int $patientId): array
@@ -479,6 +576,7 @@ function add_psych_note(int $patientId, int $providerId, string $authorType, int
             'author_id' => $authorId,
             'body' => $body,
             'visible_to_patient' => $authorType === 'patient' ? true : $visibleToPatient,
+            'seen_by_provider' => $authorType !== 'patient',
             'created_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
         ];
         return $data;

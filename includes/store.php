@@ -306,6 +306,7 @@ function store_ensure(): void
     }
 
     db_install();
+    changelog_seed();
 
     if (!db_imported('employees')) {
         store_write('employees.json', store_json_file('employees.json') ?? seed_employees());
@@ -2107,6 +2108,17 @@ function format_stamp(?string $value): string
     return $parsed->format('M j, Y g:i A T');
 }
 
+function format_live_clock(?DateTimeImmutable $when = null): string
+{
+    $when ??= new DateTimeImmutable('now', app_timezone());
+    return $when->format('M j, Y g:i:s A T');
+}
+
+function nav_item_label(string $label, int $count): string
+{
+    return $count > 0 ? $label . ' (' . $count . ')' : $label;
+}
+
 function format_day(?string $value): string
 {
     if (!$value) {
@@ -2241,6 +2253,21 @@ function employee_can_view_fto_signoff(array $employee): bool
 function fto_applications(): array
 {
     return store_read('fto.json');
+}
+
+function open_fto_count(): int
+{
+    $count = 0;
+    foreach (fto_applications() as $application) {
+        if (($application['status'] ?? '') === 'withdrawn') {
+            continue;
+        }
+        $progress = fto_progress($application);
+        if (empty($progress['complete'])) {
+            $count++;
+        }
+    }
+    return $count;
 }
 
 function fto_application_by_id(string $id): ?array
@@ -3559,4 +3586,41 @@ function set_bonus_paid(string $monthKey, int $employeeId, bool $paid, int $acto
     ]);
 
     return $row;
+}
+
+function unpaid_bonus_count(): int
+{
+    $months = [current_month_key() => true];
+    foreach (timeclock_all() as $entry) {
+        $clockIn = (string) ($entry['clock_in'] ?? '');
+        if (strlen($clockIn) >= 7) {
+            $months[substr($clockIn, 0, 7)] = true;
+        }
+    }
+
+    $count = 0;
+    foreach (array_keys($months) as $monthKey) {
+        foreach (month_bonus_report($monthKey) as $row) {
+            if (empty($row['paid'])) {
+                $count++;
+            }
+        }
+    }
+    return $count;
+}
+
+function unpaid_commission_count(): int
+{
+    $count = 0;
+    foreach (commission_submissions_all() as $submission) {
+        if (empty($submission['paid'])) {
+            $count++;
+        }
+    }
+    return $count;
+}
+
+function unpaid_payout_count(): int
+{
+    return unpaid_bonus_count() + unpaid_commission_count();
 }

@@ -1,3 +1,26 @@
+const liveClock = document.querySelector("[data-live-clock]");
+if (liveClock) {
+  const clockFormat = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+    timeZoneName: "short",
+  });
+  const renderClock = () => {
+    const parts = clockFormat.formatToParts(new Date());
+    const value = (type) => parts.find((part) => part.type === type)?.value || "";
+    liveClock.textContent = `${value("month")} ${value("day")}, ${value("year")} ${value("hour")}:${value("minute")}:${value("second")} ${value("dayPeriod")} ${value("timeZoneName")}`;
+    liveClock.setAttribute("datetime", new Date().toISOString());
+  };
+  renderClock();
+  window.setInterval(renderClock, 1000);
+}
+
 const copyReport = document.querySelector("[data-copy-report]");
 const correctedReport = document.querySelector("[data-corrected-report]");
 if (copyReport && correctedReport) {

@@ -1,0 +1,147 @@
+<?php
+declare(strict_types=1);
+
+function changelog_history(): array
+{
+    return [
+        ['1.0.0', '2026-12-20', 'Staff portal launch', 'Opened the SAMC internal staff portal with roster, SOPs, timeclock, FTO, admin, calendar, reports, and psych tools.'],
+        ['1.0.1', '2026-12-20', 'Domain root hosting', 'Served the portal at the domain root and blocked public storage on IIS.'],
+        ['1.0.2', '2026-12-20', 'MySQL storage', 'Moved portal storage from JSON files to MySQL.'],
+        ['1.0.3', '2026-12-20', 'Google sign-in', 'Added Gmail sign-in, roster claiming, and first-time patient profiles.'],
+        ['1.0.4', '2026-12-20', 'Google popup sign-in', 'Used a Google popup for sign-in so IIS would not block the callback URL.'],
+        ['1.0.5', '2026-12-20', 'Google POST callback', 'Returned Google sign-in by POST so IIS would not block the callback.'],
+        ['1.0.6', '2026-12-20', 'Google sign-in verification', 'Verified Google sign-in without relying on the cross-site session cookie.'],
+        ['1.0.7', '2026-12-20', 'Verified Google emails', 'Allowed any verified Google account email for portal sign-in.'],
+        ['1.0.8', '2026-12-20', 'Privacy and terms', 'Added the public privacy policy and terms of service for Google sign-in.'],
+        ['1.0.9', '2026-12-20', 'High Command claim approval', 'Required High Command approval for ER-1 through ER-8 roster claims.'],
+        ['1.0.10', '2026-12-20', 'Roster notes and deletes', 'Allowed permanent delete of removed staff and added roster notes with points.'],
+        ['1.0.11', '2026-12-20', 'Volunteer roster group', 'Added the Volunteer roster group for ER-150 through ER-165.'],
+        ['1.0.12', '2026-12-20', 'CNA callsign range', 'Extended CNA callsigns through ER-149.'],
+        ['1.0.13', '2026-12-20', 'Medical Board, meetings, and voting', 'Added Medical Board viewing, meeting notes, Employee of the Month voting, and automatic roster callsigns.'],
+        ['1.0.14', '2026-12-20', 'Left sidebar navigation', 'Moved portal navigation into a left sidebar and kept the header for branding, duty status, and sign out.'],
+        ['1.0.15', '2026-12-20', 'Admin sidebar', 'Switched the sidebar to an admin menu with a Back to main button when Admin is open.'],
+        ['1.0.16', '2026-12-20', 'Grouped reports and split FTO', 'Grouped hours and certifications by roster, split Cert Request from FTO sign-off, and gave employee notes and pending approvals their own admin sections.'],
+        ['1.0.17', '2026-12-20', 'Dashboard carousel', 'Replaced dashboard menu cards with an auto-rotating photo carousel, showed Employee of the Month above it, and added Admin upload and delete for carousel photos.'],
+        ['1.0.18', '2026-12-20', 'Dashboard heading cleanup', 'Removed the dashboard intro sentence under the welcome heading.'],
+        ['1.0.19', '2026-12-20', 'Admin intro cleanup', 'Removed the shared High Command tools heading and intro text from every admin page.'],
+        ['1.0.20', '2026-12-20', 'Prime time hours', 'Showed prime time hours for 7-10pm Eastern punches and switched the portal clock to Eastern time.'],
+        ['1.0.21', '2026-12-20', 'Monthly bonuses', 'Added a monthly bonus report and a separate Admin section for editing bonus scales.'],
+        ['1.0.22', '2026-12-20', 'Bonus rules and punch edits', 'Added PT and Employee of the Month bonus settings, a 10-hour minimum, hours-report punch edits, and hid staff with no bonus due.'],
+        ['1.0.23', '2026-12-20', 'Wider calendar', 'Widened the hospital calendar so day cells have more room for event titles.'],
+        ['1.0.24', '2026-12-20', 'Commissions', 'Added a commission system with editable item rates, receipt batches, and Admin review of submitted payouts.'],
+        ['1.0.25', '2026-12-20', 'Paid marks and activity logs', 'Added paid marks for bonuses and commissions, and logged portal activity in Admin.'],
+        ['1.0.26', '2026-12-20', 'Live clock and work counts', 'Added a live Eastern clock, unpaid bonus and commission counts, open FTO counts, unread psych note counts, and a way for providers to mark patient notes as seen.'],
+        ['1.0.27', '2026-12-20', 'Change log', 'Added a portal change log and showed the current version in the footer.'],
+        ['1.0.28', '2026-12-20', 'Vote reminders and Help', 'Showed a Vote reminder or voted checkbox in the menu, and added a Help guide for using the portal.'],
+    ];
+}
+
+function changelog_seed(): void
+{
+    db_install();
+    $stmt = db()->prepare(
+        'INSERT INTO changelog_entries (version, released_on, title, details, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE version = version'
+    );
+    $now = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+    foreach (changelog_history() as $entry) {
+        $stmt->execute([$entry[0], $entry[1], $entry[2], $entry[3], $now]);
+    }
+}
+
+function changelog_normalize(array $row): array
+{
+    return [
+        'id' => (int) $row['id'],
+        'version' => (string) $row['version'],
+        'released_on' => (string) $row['released_on'],
+        'title' => (string) $row['title'],
+        'details' => (string) $row['details'],
+        'created_at' => (string) $row['created_at'],
+    ];
+}
+
+function changelog_all(): array
+{
+    changelog_seed();
+    $rows = [];
+    foreach (db()->query('SELECT * FROM changelog_entries') as $row) {
+        $rows[] = changelog_normalize($row);
+    }
+    usort($rows, static function (array $a, array $b): int {
+        $version = version_compare($b['version'], $a['version']);
+        if ($version !== 0) {
+            return $version;
+        }
+        return $b['id'] <=> $a['id'];
+    });
+    return $rows;
+}
+
+function portal_version(): string
+{
+    $entries = changelog_all();
+    return $entries[0]['version'] ?? '1.0.0';
+}
+
+function add_changelog_entry(string $version, string $releasedOn, string $title, string $details): array
+{
+    $version = trim($version);
+    $releasedOn = trim($releasedOn);
+    $title = trim($title);
+    $details = trim($details);
+
+    if (!preg_match('/^\d+\.\d+\.\d+$/', $version)) {
+        throw new RuntimeException('Enter a version like 1.0.28.');
+    }
+    $date = DateTimeImmutable::createFromFormat('Y-m-d', $releasedOn);
+    if (!$date || $date->format('Y-m-d') !== $releasedOn) {
+        throw new RuntimeException('Enter a valid release date.');
+    }
+    if ($title === '') {
+        throw new RuntimeException('Enter a change title.');
+    }
+    if ($details === '') {
+        throw new RuntimeException('Enter the change details.');
+    }
+    if (mb_strlen($title) > 160) {
+        throw new RuntimeException('Keep the title under 160 characters.');
+    }
+    if (mb_strlen($details) > 4000) {
+        throw new RuntimeException('Keep the details under 4,000 characters.');
+    }
+
+    changelog_seed();
+    try {
+        $stmt = db()->prepare(
+            'INSERT INTO changelog_entries (version, released_on, title, details, created_at)
+             VALUES (?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $version,
+            $releasedOn,
+            $title,
+            $details,
+            (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+        ]);
+    } catch (PDOException $exception) {
+        if ((string) $exception->getCode() === '23000') {
+            throw new RuntimeException('That version is already on the change log.');
+        }
+        throw $exception;
+    }
+
+    $id = (int) db()->lastInsertId();
+    $stmt = db()->prepare('SELECT * FROM changelog_entries WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ? changelog_normalize($row) : [
+        'id' => $id,
+        'version' => $version,
+        'released_on' => $releasedOn,
+        'title' => $title,
+        'details' => $details,
+        'created_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+    ];
+}
