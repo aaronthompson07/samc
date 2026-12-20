@@ -11,15 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     try {
-        if ($action === 'add_patient') {
-            $patient = add_psych_patient(
-                (string) ($_POST['name'] ?? ''),
-                (string) ($_POST['username'] ?? ''),
-                (string) ($_POST['password'] ?? ''),
-                (int) $user['id']
-            );
-            $flash = 'Patient added. They can sign in with ' . $patient['username'] . '.';
-        } elseif ($action === 'claim_patient') {
+        if ($action === 'claim_patient') {
             $patientId = (int) ($_POST['patient_id'] ?? 0);
             $patient = psych_patient_by_id($patientId);
             if ($patient === null || !psych_staff_can_view_patient($user, $patient)) {
@@ -125,21 +117,10 @@ render_header('Psych', 'psych', $user);
       </div>
 
       <div class="psych-side">
-        <form class="panel form" method="post">
-          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-          <input type="hidden" name="action" value="add_patient">
-          <h2>Add a patient</h2>
-          <label>Name
-            <input type="text" name="name" required placeholder="Patient name">
-          </label>
-          <label>Patient login
-            <input type="text" name="username" required placeholder="PT-2">
-          </label>
-          <label>Password
-            <input type="password" name="password" required minlength="4" placeholder="Temporary password">
-          </label>
-          <button class="btn btn-primary" type="submit">Add patient</button>
-        </form>
+        <div class="panel">
+          <h2>New patients</h2>
+          <p class="muted">Patients sign in with Gmail and create their own psych profile. Unassigned charts appear here until a provider claims them.</p>
+        </div>
 
         <div class="panel">
           <h2>Upcoming appointments</h2>

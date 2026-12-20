@@ -382,6 +382,22 @@ textarea { min-height: 110px; resize: vertical; }
 .login-card .lead,
 .demo-note { text-align: center; }
 .demo-note { color: var(--muted); margin: 18px 0 0; font-size: 0.92rem; }
+.google-btn { display: inline-flex; width: 100%; justify-content: center; margin-top: 8px; }
+.login-error { grid-column: 1 / -1; }
+.claim-stack { display: grid; gap: 18px; }
+.claim-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+.claim-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(0, 16, 56, 0.45);
+}
 
 .dash-grid {
   display: grid;

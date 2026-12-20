@@ -57,6 +57,116 @@ function psych_patient_by_id(int $id): ?array
     return null;
 }
 
+function psych_patient_by_google(string $sub, string $email): ?array
+{
+    $sub = trim($sub);
+    $email = normalize_gmail($email);
+    foreach (psych_data()['patients'] as $patient) {
+        if ($sub !== '' && trim((string) ($patient['google_sub'] ?? '')) === $sub) {
+            return $patient;
+        }
+        if ($email !== '' && normalize_gmail((string) ($patient['email'] ?? '')) === $email) {
+            return $patient;
+        }
+    }
+    return null;
+}
+
+function create_psych_patient_from_google(array $identity): array
+{
+    $email = normalize_gmail((string) ($identity['email'] ?? ''));
+    $sub = trim((string) ($identity['sub'] ?? ''));
+    if ($email === '' || $sub === '') {
+        throw new RuntimeException('Sign in with Gmail to open the patient portal.');
+    }
+    if (psych_patient_by_google($sub, $email)) {
+        throw new RuntimeException('That Gmail already has a patient profile.');
+    }
+
+    $created = [];
+    psych_update(static function (array $data) use ($email, $sub, &$created): array {
+        $created = [
+            'id' => psych_next_id($data['patients']),
+            'name' => '',
+            'username' => $email,
+            'password_hash' => '',
+            'provider_id' => 0,
+            'conditions' => [],
+            'active' => true,
+            'created_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+            'email' => $email,
+            'google_sub' => $sub,
+            'first_name' => '',
+            'last_name' => '',
+            'phone' => '',
+            'thoughts' => '',
+            'profile_complete' => false,
+        ];
+        $data['patients'][] = $created;
+        return $data;
+    });
+
+    return $created;
+}
+
+function complete_psych_profile(int $patientId, string $firstName, string $lastName, string $phone, string $thoughts): array
+{
+    $firstName = trim($firstName);
+    $lastName = trim($lastName);
+    $phone = trim($phone);
+    $thoughts = trim($thoughts);
+    if ($firstName === '' || $lastName === '') {
+        throw new RuntimeException('Enter the character first and last name.');
+    }
+    if ($phone === '') {
+        throw new RuntimeException('Enter the in-game phone number.');
+    }
+    if (mb_strlen($phone) > 30) {
+        throw new RuntimeException('Keep the phone number under 30 characters.');
+    }
+    if ($thoughts === '') {
+        throw new RuntimeException('Enter the current thoughts to be evaluated.');
+    }
+    if (mb_strlen($thoughts) > 4000) {
+        throw new RuntimeException('Keep the thoughts under 4,000 characters.');
+    }
+
+    $saved = [];
+    psych_update(static function (array $data) use ($patientId, $firstName, $lastName, $phone, $thoughts, &$saved): array {
+        foreach ($data['patients'] as &$patient) {
+            if ((int) ($patient['id'] ?? 0) !== $patientId) {
+                continue;
+            }
+            $patient['first_name'] = $firstName;
+            $patient['last_name'] = $lastName;
+            $patient['name'] = $firstName . ' ' . $lastName;
+            $patient['phone'] = $phone;
+            $patient['thoughts'] = $thoughts;
+            $patient['profile_complete'] = true;
+            $saved = $patient;
+        }
+        unset($patient);
+        if ($saved) {
+            $data['notes'][] = [
+                'id' => 'note_' . bin2hex(random_bytes(6)),
+                'patient_id' => $patientId,
+                'provider_id' => (int) ($saved['provider_id'] ?? 0),
+                'author_type' => 'patient',
+                'author_id' => $patientId,
+                'body' => "Intake thoughts for evaluation:\n" . $thoughts,
+                'visible_to_patient' => true,
+                'created_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+            ];
+        }
+        return $data;
+    });
+
+    if (!$saved) {
+        throw new RuntimeException('That patient profile could not be found.');
+    }
+    return $saved;
+}
+
 function psych_patient_by_username(string $username): ?array
 {
     $needle = strtoupper(trim($username));

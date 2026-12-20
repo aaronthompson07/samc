@@ -7,34 +7,18 @@ if (current_user()) {
     header('Location: dashboard.php');
     exit;
 }
+if (staff_google_identity()) {
+    header('Location: claim.php');
+    exit;
+}
 if (current_patient()) {
-    header('Location: patient.php');
+    $patient = current_patient();
+    header('Location: ' . (empty($patient['profile_complete']) ? 'patient-profile.php' : 'patient.php'));
     exit;
 }
 
-$staffError = '';
-$patientError = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    csrf_check();
-    $action = (string) ($_POST['action'] ?? '');
-    $password = (string) ($_POST['password'] ?? '');
-
-    if ($action === 'staff_login') {
-        $badge = trim((string) ($_POST['badge'] ?? ''));
-        if (attempt_login($badge, $password)) {
-            header('Location: dashboard.php');
-            exit;
-        }
-        $staffError = 'Callsign or password was not recognized.';
-    } elseif ($action === 'patient_login') {
-        $username = trim((string) ($_POST['username'] ?? ''));
-        if (attempt_patient_login($username, $password)) {
-            header('Location: patient.php');
-            exit;
-        }
-        $patientError = 'Patient login or password was not recognized.';
-    }
-}
+$error = trim((string) ($_GET['error'] ?? ''));
+$googleReady = google_configured();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -50,48 +34,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body class="login-body">
   <main class="login-shell login-shell-split">
+    <?php if ($error !== ''): ?>
+      <p class="form-status error login-error"><?= h($error) ?></p>
+    <?php endif; ?>
     <section class="login-card">
       <img class="login-logo" src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
       <p class="eyebrow">San Andreas Medical Center</p>
       <h1>Staff portal</h1>
-      <p class="lead">Sign in with your callsign to open the roster, SOP book, and timeclock.</p>
-      <?php if ($staffError): ?>
-        <p class="form-status error"><?= h($staffError) ?></p>
+      <p class="lead">Sign in with your gmail.com account. If you have not claimed a roster person yet, you can view the roster and SOPs, then link yourself.</p>
+      <?php if ($googleReady): ?>
+        <a class="btn btn-primary google-btn" href="oauth.php?role=staff">Sign in with Google</a>
+      <?php else: ?>
+        <p class="form-status error">Google sign-in is not set up yet. Add the Google client ID and secret in config.php.</p>
       <?php endif; ?>
-      <form method="post" class="form">
-        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-        <input type="hidden" name="action" value="staff_login">
-        <label>Callsign
-          <input name="badge" type="text" autocomplete="username" required>
-        </label>
-        <label>Password
-          <input name="password" type="password" autocomplete="current-password" required>
-        </label>
-        <button class="btn btn-primary" type="submit">Staff sign in</button>
-      </form>
-      <p class="demo-note">Local demo access: callsign <strong>ER-1</strong>, password <strong>samc</strong>.</p>
     </section>
 
     <section class="login-card login-card-patient">
       <img class="login-logo" src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
       <p class="eyebrow">Patient care</p>
       <h1>Patient portal</h1>
-      <p class="lead">Sign in to choose your provider, send notes, and request or view appointments.</p>
-      <?php if ($patientError): ?>
-        <p class="form-status error"><?= h($patientError) ?></p>
+      <p class="lead">Sign in with your gmail.com account. First-time patients create a psych profile after Google sign-in.</p>
+      <?php if ($googleReady): ?>
+        <a class="btn btn-pink google-btn" href="oauth.php?role=patient">Sign in with Google</a>
+      <?php else: ?>
+        <p class="form-status error">Google sign-in is not set up yet. Add the Google client ID and secret in config.php.</p>
       <?php endif; ?>
-      <form method="post" class="form">
-        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-        <input type="hidden" name="action" value="patient_login">
-        <label>Patient login
-          <input name="username" type="text" autocomplete="username" required>
-        </label>
-        <label>Password
-          <input name="password" type="password" autocomplete="current-password" required>
-        </label>
-        <button class="btn btn-pink" type="submit">Patient sign in</button>
-      </form>
-      <p class="demo-note">Local demo access: login <strong>PT-1</strong>, password <strong>samc</strong>.</p>
     </section>
   </main>
 </body>

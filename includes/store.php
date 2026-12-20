@@ -564,6 +564,93 @@ function employee_identifier(array $employee): string
     return trim((string) ($employee['badge'] ?? ''));
 }
 
+function employee_is_claimed(array $employee): bool
+{
+    return trim((string) ($employee['email'] ?? '')) !== '' || trim((string) ($employee['google_sub'] ?? '')) !== '';
+}
+
+function employee_by_google(string $sub, string $email): ?array
+{
+    $sub = trim($sub);
+    $email = normalize_gmail($email);
+    foreach (employees_all() as $employee) {
+        if ($sub !== '' && trim((string) ($employee['google_sub'] ?? '')) === $sub) {
+            return $employee;
+        }
+        if ($email !== '' && normalize_gmail((string) ($employee['email'] ?? '')) === $email) {
+            return $employee;
+        }
+    }
+    return null;
+}
+
+function unclaimed_roster_employees(): array
+{
+    $employees = array_values(array_filter(
+        employees_active(),
+        static fn(array $employee): bool => !employee_is_claimed($employee)
+    ));
+    usort($employees, static fn(array $a, array $b): int => strnatcasecmp(employee_identifier($a), employee_identifier($b)));
+    return $employees;
+}
+
+function claim_roster_employee(int $employeeId, array $identity): array
+{
+    $email = normalize_gmail((string) ($identity['email'] ?? ''));
+    $sub = trim((string) ($identity['sub'] ?? ''));
+    if ($email === '' || $sub === '') {
+        throw new RuntimeException('Sign in with Gmail before claiming a roster person.');
+    }
+    if (employee_by_google($sub, $email)) {
+        throw new RuntimeException('This Gmail is already linked to a roster person.');
+    }
+
+    $claimed = [];
+    store_update('employees.json', static function (array $employees) use ($employeeId, $email, $sub, &$claimed): array {
+        foreach ($employees as &$employee) {
+            if ((int) ($employee['id'] ?? 0) !== $employeeId) {
+                continue;
+            }
+            if (empty($employee['active'])) {
+                throw new RuntimeException('That roster person is not active.');
+            }
+            if (employee_is_claimed($employee)) {
+                throw new RuntimeException('That roster person is already claimed.');
+            }
+            $employee['email'] = $email;
+            $employee['google_sub'] = $sub;
+            $claimed = $employee;
+        }
+        unset($employee);
+        return $employees;
+    });
+
+    if (!$claimed) {
+        throw new RuntimeException('That roster person could not be found.');
+    }
+    return $claimed;
+}
+
+function unlink_roster_gmail(int $employeeId): void
+{
+    $found = false;
+    store_update('employees.json', static function (array $employees) use ($employeeId, &$found): array {
+        foreach ($employees as &$employee) {
+            if ((int) ($employee['id'] ?? 0) !== $employeeId) {
+                continue;
+            }
+            $employee['email'] = '';
+            $employee['google_sub'] = '';
+            $found = true;
+        }
+        unset($employee);
+        return $employees;
+    });
+    if (!$found) {
+        throw new RuntimeException('That staff member could not be found.');
+    }
+}
+
 function employee_by_badge(string $badge): ?array
 {
     $needle = normalize_roster_callsign($badge);
@@ -604,7 +691,6 @@ function add_roster_employee(array $fields): array
     $name = trim((string) ($fields['name'] ?? ''));
     $group = (string) ($fields['group'] ?? '');
     $callsign = normalize_roster_callsign((string) ($fields['callsign'] ?? $fields['badge'] ?? ''));
-    $password = (string) ($fields['password'] ?? '');
 
     if ($name === '' || $callsign === '') {
         throw new RuntimeException('Enter a name and callsign.');
@@ -614,16 +700,13 @@ function add_roster_employee(array $fields): array
     }
     $title = roster_title_for_assignment($group, $callsign);
     assert_callsign_for_group($callsign, $group);
-    if (strlen($password) < 4) {
-        throw new RuntimeException('Set a password of at least 4 characters.');
-    }
     $existing = employee_by_badge($callsign);
     if ($existing) {
         throw new RuntimeException('That callsign is already on file.');
     }
 
     $created = [];
-    store_update('employees.json', static function (array $employees) use ($name, $group, $title, $callsign, $password, &$created): array {
+    store_update('employees.json', static function (array $employees) use ($name, $group, $title, $callsign, &$created): array {
         $created = [
             'id' => next_employee_id($employees),
             'badge' => $callsign,
@@ -631,9 +714,11 @@ function add_roster_employee(array $fields): array
             'group' => $group,
             'title' => $title,
             'callsign' => $callsign,
-            'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+            'password_hash' => '',
             'active' => true,
             'is_fto' => false,
+            'email' => '',
+            'google_sub' => '',
         ];
         $employees[] = $created;
         return $employees;

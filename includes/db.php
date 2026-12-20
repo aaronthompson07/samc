@@ -68,7 +68,9 @@ function db_install(): void
             termination_reason TEXT NULL,
             terminated_at VARCHAR(32) NULL,
             terminated_by INT UNSIGNED NULL,
-            termination_history LONGTEXT NULL
+            termination_history LONGTEXT NULL,
+            email VARCHAR(190) NOT NULL DEFAULT "",
+            google_sub VARCHAR(64) NOT NULL DEFAULT ""
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
@@ -169,6 +171,13 @@ function db_install(): void
             provider_id INT UNSIGNED NOT NULL DEFAULT 0,
             active TINYINT(1) NOT NULL DEFAULT 1,
             created_at VARCHAR(32) NOT NULL,
+            email VARCHAR(190) NOT NULL DEFAULT "",
+            google_sub VARCHAR(64) NOT NULL DEFAULT "",
+            first_name VARCHAR(80) NOT NULL DEFAULT "",
+            last_name VARCHAR(80) NOT NULL DEFAULT "",
+            phone VARCHAR(40) NOT NULL DEFAULT "",
+            thoughts TEXT NULL,
+            profile_complete TINYINT(1) NOT NULL DEFAULT 1,
             UNIQUE KEY username (username)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
@@ -216,6 +225,32 @@ function db_install(): void
             INDEX (provider_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+
+    db_add_column('employees', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
+    db_add_column('employees', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');
+    db_add_column('psych_patients', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
+    db_add_column('psych_patients', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');
+    db_add_column('psych_patients', 'first_name', 'VARCHAR(80) NOT NULL DEFAULT ""');
+    db_add_column('psych_patients', 'last_name', 'VARCHAR(80) NOT NULL DEFAULT ""');
+    db_add_column('psych_patients', 'phone', 'VARCHAR(40) NOT NULL DEFAULT ""');
+    db_add_column('psych_patients', 'thoughts', 'TEXT NULL');
+    db_add_column('psych_patients', 'profile_complete', 'TINYINT(1) NOT NULL DEFAULT 1');
+}
+
+function db_add_column(string $table, string $column, string $definition): void
+{
+    $allowed = ['employees', 'psych_patients'];
+    if (!in_array($table, $allowed, true) || !preg_match('/^[a-z_]+$/', $column)) {
+        throw new RuntimeException('Unknown schema change.');
+    }
+    $stmt = db()->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+    );
+    $stmt->execute([$table, $column]);
+    if ((int) $stmt->fetchColumn() === 0) {
+        db()->exec('ALTER TABLE `' . $table . '` ADD `' . $column . '` ' . $definition);
+    }
 }
 
 function db_table_count(string $table): int
@@ -304,6 +339,8 @@ function db_load_employees(): array
             'password_hash' => (string) $row['password_hash'],
             'active' => (int) $row['active'] === 1,
             'is_fto' => (int) $row['is_fto'] === 1,
+            'email' => (string) ($row['email'] ?? ''),
+            'google_sub' => (string) ($row['google_sub'] ?? ''),
             'certs' => [],
         ];
         if (trim((string) ($row['termination_reason'] ?? '')) !== '') {
@@ -335,8 +372,8 @@ function db_save_employees(array $employees): void
     $insert = $pdo->prepare(
         'INSERT INTO employees (
             id, badge, callsign, name, roster_group, title, password_hash, active, is_fto,
-            termination_reason, terminated_at, terminated_by, termination_history
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            termination_reason, terminated_at, terminated_by, termination_history, email, google_sub
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $cert = $pdo->prepare('INSERT INTO employee_certs (employee_id, track) VALUES (?, ?)');
 
@@ -356,6 +393,8 @@ function db_save_employees(array $employees): void
             isset($employee['terminated_at']) ? (string) $employee['terminated_at'] : null,
             isset($employee['terminated_by']) ? (int) $employee['terminated_by'] : null,
             is_array($history) && $history ? json_encode(array_values($history), JSON_UNESCAPED_SLASHES) : null,
+            (string) ($employee['email'] ?? ''),
+            (string) ($employee['google_sub'] ?? ''),
         ]);
         foreach ($employee['certs'] ?? [] as $track) {
             $track = trim((string) $track);
@@ -634,6 +673,13 @@ function db_load_psych(): array
             'conditions' => [],
             'active' => (int) $row['active'] === 1,
             'created_at' => (string) $row['created_at'],
+            'email' => (string) ($row['email'] ?? ''),
+            'google_sub' => (string) ($row['google_sub'] ?? ''),
+            'first_name' => (string) ($row['first_name'] ?? ''),
+            'last_name' => (string) ($row['last_name'] ?? ''),
+            'phone' => (string) ($row['phone'] ?? ''),
+            'thoughts' => (string) ($row['thoughts'] ?? ''),
+            'profile_complete' => (int) ($row['profile_complete'] ?? 1) === 1,
         ];
     }
     foreach (db()->query('SELECT * FROM psych_conditions ORDER BY noted_at ASC, id ASC') as $row) {
@@ -694,7 +740,10 @@ function db_save_psych(array $data): void
     $pdo->exec('DELETE FROM psych_patients');
 
     $patientInsert = $pdo->prepare(
-        'INSERT INTO psych_patients (id, name, username, password_hash, provider_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO psych_patients (
+            id, name, username, password_hash, provider_id, active, created_at,
+            email, google_sub, first_name, last_name, phone, thoughts, profile_complete
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $conditionInsert = $pdo->prepare(
         'INSERT INTO psych_conditions (id, patient_id, name, noted_by, noted_at) VALUES (?, ?, ?, ?, ?)'
@@ -709,6 +758,13 @@ function db_save_psych(array $data): void
             (int) ($patient['provider_id'] ?? 0),
             !empty($patient['active']) ? 1 : 0,
             (string) ($patient['created_at'] ?? ''),
+            (string) ($patient['email'] ?? ''),
+            (string) ($patient['google_sub'] ?? ''),
+            (string) ($patient['first_name'] ?? ''),
+            (string) ($patient['last_name'] ?? ''),
+            (string) ($patient['phone'] ?? ''),
+            (string) ($patient['thoughts'] ?? ''),
+            array_key_exists('profile_complete', $patient) ? (!empty($patient['profile_complete']) ? 1 : 0) : 1,
         ]);
         foreach ($patient['conditions'] ?? [] as $condition) {
             $conditionInsert->execute([

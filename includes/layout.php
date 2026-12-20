@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 function render_header(string $title, string $active, array $user): void
 {
-    $open = open_punch((int) $user['id']);
+    $unclaimed = !empty($user['unclaimed']);
+    $open = $unclaimed ? null : open_punch((int) $user['id']);
     ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -21,7 +22,7 @@ function render_header(string $title, string $active, array $user): void
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap header-inner">
-      <a class="brand" href="dashboard.php">
+      <a class="brand" href="<?= $unclaimed ? 'claim.php' : 'dashboard.php' ?>">
         <img src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
         <span class="brand-text">
           <strong>SAMC</strong>
@@ -32,30 +33,41 @@ function render_header(string $title, string $active, array $user): void
         <span></span>
       </button>
       <nav class="nav" id="site-nav">
-        <a href="dashboard.php" <?= $active === 'dashboard' ? 'aria-current="page"' : '' ?>>Home</a>
-        <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
-        <a href="sops.php" <?= $active === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
-        <a href="timeclock.php" <?= $active === 'timeclock' ? 'aria-current="page"' : '' ?>>Timeclock</a>
-        <a href="calendar.php" <?= $active === 'calendar' ? 'aria-current="page"' : '' ?>>Calendar</a>
-        <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>>FTO</a>
-        <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
-        <?php if (employee_is_psych_provider($user)): ?>
-          <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>>Psych</a>
+        <?php if ($unclaimed): ?>
+          <a href="claim.php" <?= $active === 'claim' ? 'aria-current="page"' : '' ?>>Claim roster</a>
+          <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
+          <a href="sops.php" <?= $active === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
+        <?php else: ?>
+          <a href="dashboard.php" <?= $active === 'dashboard' ? 'aria-current="page"' : '' ?>>Home</a>
+          <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
+          <a href="sops.php" <?= $active === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
+          <a href="timeclock.php" <?= $active === 'timeclock' ? 'aria-current="page"' : '' ?>>Timeclock</a>
+          <a href="calendar.php" <?= $active === 'calendar' ? 'aria-current="page"' : '' ?>>Calendar</a>
+          <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>>FTO</a>
+          <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
+          <?php if (employee_is_psych_provider($user)): ?>
+            <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>>Psych</a>
+          <?php endif; ?>
+          <?php if (employee_is_command($user)): ?>
+            <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>>Admin</a>
+          <?php endif; ?>
+          <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>
         <?php endif; ?>
-        <?php if (employee_is_command($user)): ?>
-          <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>>Admin</a>
-        <?php endif; ?>
-        <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>
         <a class="nav-cta" href="logout.php">Sign out</a>
       </nav>
     </div>
   </header>
   <div class="user-bar">
     <div class="wrap user-bar-inner">
-      <span><?= h($user['name']) ?> · <?= h(employee_identifier($user)) ?></span>
-      <?php $userTitle = employee_roster_title($user); ?>
-      <?php if ($userTitle !== ''): ?>
-        <span><?= h($userTitle) ?></span>
+      <?php if ($unclaimed): ?>
+        <span><?= h($user['name']) ?> · <?= h((string) ($user['email'] ?? '')) ?></span>
+        <span>Roster not claimed</span>
+      <?php else: ?>
+        <span><?= h($user['name']) ?> · <?= h(employee_identifier($user)) ?></span>
+        <?php $userTitle = employee_roster_title($user); ?>
+        <?php if ($userTitle !== ''): ?>
+          <span><?= h($userTitle) ?></span>
+        <?php endif; ?>
       <?php endif; ?>
     </div>
   </div>
@@ -100,7 +112,7 @@ function render_patient_header(string $title, array $patient): void
   </header>
   <div class="user-bar">
     <div class="wrap user-bar-inner">
-      <span><?= h($patient['name']) ?> · <?= h($patient['username']) ?></span>
+      <span><?= h($patient['name'] !== '' ? $patient['name'] : 'New patient') ?> · <?= h((string) (($patient['email'] ?? '') !== '' ? $patient['email'] : $patient['username'])) ?></span>
       <span>Patient</span>
     </div>
   </div>

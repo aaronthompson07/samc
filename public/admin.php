@@ -137,7 +137,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'name' => $addedName,
                 'group' => (string) ($_POST['group'] ?? ''),
                 'callsign' => (string) ($_POST['callsign'] ?? ''),
-                'password' => (string) ($_POST['password'] ?? ''),
             ]);
             $flash = 'Staff member added to the roster.';
             $priorMatches = roster_removed_name_matches($addedName);
@@ -170,6 +169,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $section = 'roster';
             $rosterAnchor = $group;
+        } elseif ($action === 'unlink_gmail') {
+            $employeeId = (int) ($_POST['employee_id'] ?? 0);
+            $target = employee_by_id($employeeId);
+            if (!$target) {
+                throw new RuntimeException('Choose a staff member.');
+            }
+            unlink_roster_gmail($employeeId);
+            $flash = $target['name'] . ' is no longer linked to a Gmail account.';
+            $section = 'roster';
+            $rosterAnchor = (string) ($target['group'] ?? '');
         } elseif ($action === 'remove_staff' || $action === 'restore_staff') {
             $employeeId = (int) ($_POST['employee_id'] ?? 0);
             $target = employee_by_id($employeeId);
@@ -593,9 +602,7 @@ render_header('Admin', 'admin', $user);
             </select>
           </label>
         </div>
-        <label>Password
-          <input type="password" name="password" required minlength="4" placeholder="At least 4 characters">
-        </label>
+        <p class="muted">New staff stay unclaimed until they sign in with Gmail and claim this roster person.</p>
         <button class="btn btn-primary" type="submit">Add to roster</button>
       </form>
 
@@ -647,6 +654,17 @@ render_header('Admin', 'admin', $user);
                       <tr>
                         <td>
                           <?= h($employee['name']) ?>
+                          <?php if (employee_is_claimed($employee)): ?>
+                            <p class="muted">Gmail: <?= h((string) $employee['email']) ?></p>
+                            <form method="post" class="inline-edit">
+                              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                              <input type="hidden" name="action" value="unlink_gmail">
+                              <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                              <button class="btn btn-secondary edit-toggle" type="submit">Unlink Gmail</button>
+                            </form>
+                          <?php else: ?>
+                            <p class="muted">Unclaimed</p>
+                          <?php endif; ?>
                           <?php $priorTermination = employee_latest_termination($employee); ?>
                           <?php if ($priorTermination): ?>
                             <p class="termination-note">Previously removed: <?= h(format_termination_summary($priorTermination)) ?></p>

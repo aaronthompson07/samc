@@ -1,13 +1,50 @@
 <?php
 declare(strict_types=1);
 
+function staff_google_identity(): ?array
+{
+    $identity = $_SESSION['staff_google'] ?? null;
+    if (!is_array($identity)) {
+        return null;
+    }
+    $email = normalize_gmail((string) ($identity['email'] ?? ''));
+    $sub = trim((string) ($identity['sub'] ?? ''));
+    if ($email === '' || $sub === '') {
+        return null;
+    }
+    return [
+        'email' => $email,
+        'sub' => $sub,
+        'name' => trim((string) ($identity['name'] ?? $email)),
+    ];
+}
+
+function unclaimed_staff_user(array $identity): array
+{
+    return [
+        'id' => 0,
+        'name' => (string) ($identity['name'] ?? $identity['email'] ?? 'Staff'),
+        'callsign' => '',
+        'badge' => '',
+        'group' => '',
+        'title' => '',
+        'active' => true,
+        'unclaimed' => true,
+        'email' => (string) ($identity['email'] ?? ''),
+    ];
+}
+
 function current_user(): ?array
 {
     $id = $_SESSION['employee_id'] ?? null;
     if (!is_int($id) && !ctype_digit((string) $id)) {
         return null;
     }
-    return employee_by_id((int) $id);
+    $employee = employee_by_id((int) $id);
+    if ($employee === null || empty($employee['active'])) {
+        return null;
+    }
+    return $employee;
 }
 
 function current_patient(): ?array
@@ -23,29 +60,56 @@ function current_patient(): ?array
     return $patient;
 }
 
-function require_login(): array
+function require_staff_portal(): array
 {
-    if (current_patient() !== null && current_user() === null) {
+    if (current_patient() !== null && current_user() === null && staff_google_identity() === null) {
         header('Location: patient.php');
         exit;
     }
     $user = current_user();
-    if ($user === null || empty($user['active'])) {
-        header('Location: index.php');
+    if ($user !== null) {
+        return $user;
+    }
+    $identity = staff_google_identity();
+    if ($identity !== null) {
+        return unclaimed_staff_user($identity);
+    }
+    header('Location: index.php');
+    exit;
+}
+
+function require_login(): array
+{
+    if (current_patient() !== null && current_user() === null && staff_google_identity() === null) {
+        header('Location: patient.php');
         exit;
     }
-    return $user;
+    $user = current_user();
+    if ($user !== null) {
+        return $user;
+    }
+    if (staff_google_identity() !== null) {
+        header('Location: claim.php');
+        exit;
+    }
+    header('Location: index.php');
+    exit;
 }
 
 function require_patient(): array
 {
-    if (current_user() !== null && current_patient() === null) {
+    if ((current_user() !== null || staff_google_identity() !== null) && current_patient() === null) {
         header('Location: dashboard.php');
         exit;
     }
     $patient = current_patient();
     if ($patient === null) {
         header('Location: index.php');
+        exit;
+    }
+    $script = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    if (empty($patient['profile_complete']) && $script !== 'patient-profile.php') {
+        header('Location: patient-profile.php');
         exit;
     }
     return $patient;
@@ -71,36 +135,40 @@ function require_command(): array
     return $user;
 }
 
-function attempt_login(string $badge, string $password): bool
+function complete_staff_google_login(array $identity): void
 {
-    $employee = employee_by_badge(trim($badge));
-    if ($employee === null || empty($employee['active'])) {
-        return false;
-    }
-    if (!password_verify($password, (string) $employee['password_hash'])) {
-        return false;
+    session_regenerate_id(true);
+    unset($_SESSION['patient_id'], $_SESSION['employee_id'], $_SESSION['staff_google']);
+
+    $employee = employee_by_google((string) $identity['sub'], (string) $identity['email']);
+    if ($employee !== null) {
+        if (empty($employee['active'])) {
+            throw new RuntimeException('That Gmail is linked to a roster person who is no longer active.');
+        }
+        $_SESSION['employee_id'] = (int) $employee['id'];
+        return;
     }
 
-    session_regenerate_id(true);
-    unset($_SESSION['patient_id']);
-    $_SESSION['employee_id'] = (int) $employee['id'];
-    return true;
+    $_SESSION['staff_google'] = [
+        'email' => normalize_gmail((string) $identity['email']),
+        'sub' => (string) $identity['sub'],
+        'name' => (string) ($identity['name'] ?? $identity['email']),
+    ];
 }
 
-function attempt_patient_login(string $username, string $password): bool
+function complete_patient_google_login(array $identity): void
 {
-    $patient = psych_patient_by_username($username);
-    if ($patient === null || empty($patient['active'])) {
-        return false;
-    }
-    if (!password_verify($password, (string) $patient['password_hash'])) {
-        return false;
-    }
-
     session_regenerate_id(true);
-    unset($_SESSION['employee_id']);
+    unset($_SESSION['employee_id'], $_SESSION['staff_google'], $_SESSION['patient_id']);
+
+    $patient = psych_patient_by_google((string) $identity['sub'], (string) $identity['email']);
+    if ($patient === null) {
+        $patient = create_psych_patient_from_google($identity);
+    }
+    if (empty($patient['active'])) {
+        throw new RuntimeException('That patient account is not active.');
+    }
     $_SESSION['patient_id'] = (int) $patient['id'];
-    return true;
 }
 
 function logout_user(): void
