@@ -592,6 +592,6 @@ function format_psych_datetime(?string $value): string
     if (!$value) {
         return '—';
     }
-    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
-    return $parsed->format('D, M j · g:i A');
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value, app_timezone());
+    return $parsed->format('D, M j · g:i A T');
 }

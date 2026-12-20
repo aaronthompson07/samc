@@ -151,7 +151,7 @@ render_patient_header('My care', $patient);
           <label>Preferred date
             <input type="date" name="date" required value="<?= h(date('Y-m-d')) ?>">
           </label>
-          <label>Preferred time
+          <label>Preferred time (Eastern)
             <input type="time" name="start" required>
           </label>
         </div>

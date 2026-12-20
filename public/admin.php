@@ -381,6 +381,7 @@ $sopPageNumber = $editingSop ? (int) array_search($editingSop['id'], array_colum
 $tasks = fto_checklist($track);
 $report = month_hours_report($monthKey);
 $reportHours = array_sum(array_column($report, 'hours'));
+$reportPtHours = array_sum(array_column($report, 'pt_hours'));
 $hoursByGroup = [];
 foreach ($groups as $groupKey => $groupLabel) {
     $hoursByGroup[$groupKey] = [];
@@ -541,10 +542,12 @@ render_header('Admin', 'admin', $user, $section);
           <button class="btn btn-primary" type="submit">Run report</button>
         </form>
       </div>
-      <div class="stat-row compact">
+      <div class="stat-row compact three">
         <div class="stat"><strong><?= count($report) ?></strong><span>Staff listed</span></div>
         <div class="stat"><strong><?= h(number_format($reportHours, 2)) ?></strong><span>Total hours</span></div>
+        <div class="stat"><strong><?= h(number_format($reportPtHours, 2)) ?></strong><span>PT hours</span></div>
       </div>
+      <p class="muted">PT hours are prime time hours from 7:00 PM to 10:00 PM Eastern. A punch counts when it clocks in, clocks out, or runs during that window.</p>
       <div class="chip-row">
         <?php foreach ($groups as $key => $label): ?>
           <a class="chip" href="#hours-<?= h($key) ?>"><?= h($label) ?></a>
@@ -555,6 +558,7 @@ render_header('Admin', 'admin', $user, $section);
           <?php
             $groupRows = $hoursByGroup[$key] ?? [];
             $groupHours = array_sum(array_column($groupRows, 'hours'));
+            $groupPtHours = array_sum(array_column($groupRows, 'pt_hours'));
           ?>
           <section class="admin-roster-group" id="hours-<?= h($key) ?>">
             <div class="section-head">
@@ -565,7 +569,7 @@ render_header('Admin', 'admin', $user, $section);
                   <p class="roster-range"><?= h($range) ?></p>
                 <?php endif; ?>
               </div>
-              <p><?= count($groupRows) ?> staff · <?= h(number_format((float) $groupHours, 2)) ?> hours</p>
+              <p><?= count($groupRows) ?> staff · <?= h(number_format((float) $groupHours, 2)) ?> hours · <?= h(number_format((float) $groupPtHours, 2)) ?> PT hours</p>
             </div>
             <?php if (!$groupRows): ?>
               <p class="empty-note">No staff in this group.</p>
@@ -578,6 +582,7 @@ render_header('Admin', 'admin', $user, $section);
                       <th>Callsign</th>
                       <th>Punches</th>
                       <th>Hours</th>
+                      <th>PT hours</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -587,6 +592,7 @@ render_header('Admin', 'admin', $user, $section);
                         <td><?= h($row['callsign']) ?></td>
                         <td><?= h($row['punches']) ?></td>
                         <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
+                        <td class="hours-cell"><?= h(number_format((float) ($row['pt_hours'] ?? 0), 2)) ?></td>
                       </tr>
                     <?php endforeach; ?>
                   </tbody>
@@ -935,7 +941,7 @@ render_header('Admin', 'admin', $user, $section);
                     </td>
                     <td><?= h((string) ($requestedEmployee['name'] ?? 'Unknown')) ?></td>
                     <td><?= h($requestedEmployee ? employee_identifier($requestedEmployee) : '—') ?></td>
-                    <td><?= h((string) $request['created_at']) ?></td>
+                    <td><?= h(format_stamp((string) $request['created_at'])) ?></td>
                     <td>
                       <?php if ($canEdit): ?>
                         <form method="post" class="inline-edit">

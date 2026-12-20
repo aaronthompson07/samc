@@ -461,6 +461,8 @@ function store_ensure(): void
             unset($event);
             return $events;
         });
+
+    migrate_stored_times_to_eastern();
 }
 
 function seed_employees(): array
@@ -1348,8 +1350,8 @@ function format_termination_summary(?array $termination): string
 
 function format_psych_safe_datetime(string $value): string
 {
-    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
-    return $parsed->format('D, M j · g:i A');
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value, app_timezone());
+    return $parsed->format('D, M j · g:i A T');
 }
 
 function sop_media_dir(): string
@@ -1988,6 +1990,11 @@ function on_duty_ids(): array
     return $ids;
 }
 
+function app_timezone(): DateTimeZone
+{
+    return new DateTimeZone('America/New_York');
+}
+
 function parse_local_datetime(string $value): ?DateTimeImmutable
 {
     $value = trim($value);
@@ -1997,7 +2004,7 @@ function parse_local_datetime(string $value): ?DateTimeImmutable
 
     $formats = ['Y-m-d\TH:i', 'Y-m-d H:i:s', 'Y-m-d\TH:i:s'];
     foreach ($formats as $format) {
-        $parsed = DateTimeImmutable::createFromFormat($format, $value);
+        $parsed = DateTimeImmutable::createFromFormat($format, $value, app_timezone());
         if ($parsed instanceof DateTimeImmutable) {
             return $parsed;
         }
@@ -2011,8 +2018,8 @@ function format_stamp(?string $value): string
     if (!$value) {
         return '—';
     }
-    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
-    return $parsed->format('M j, Y g:i A');
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value, app_timezone());
+    return $parsed->format('M j, Y g:i A T');
 }
 
 function format_day(?string $value): string
@@ -2020,7 +2027,7 @@ function format_day(?string $value): string
     if (!$value) {
         return '—';
     }
-    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value, app_timezone());
     return $parsed->format('D, M j');
 }
 
@@ -2029,8 +2036,8 @@ function format_clock(?string $value): string
     if (!$value) {
         return '—';
     }
-    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value);
-    return $parsed->format('g:i A');
+    $parsed = parse_local_datetime($value) ?? new DateTimeImmutable($value, app_timezone());
+    return $parsed->format('g:i A T');
 }
 
 function fto_tracks(): array
@@ -2326,12 +2333,14 @@ function month_hours_report(string $monthKey): array
         }
 
         $hours = 0.0;
+        $ptHours = 0.0;
         $punches = 0;
         foreach (timeclock_for_employee((int) $employee['id']) as $entry) {
             if (!str_starts_with((string) ($entry['clock_in'] ?? ''), $monthKey)) {
                 continue;
             }
             $hours += hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
+            $ptHours += prime_time_hours($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
             $punches++;
         }
 
@@ -2344,6 +2353,7 @@ function month_hours_report(string $monthKey): array
             'callsign' => employee_identifier($employee),
             'punches' => $punches,
             'hours' => round($hours, 2),
+            'pt_hours' => round($ptHours, 2),
         ];
     }
 
@@ -2448,11 +2458,11 @@ function format_event_time(?string $start, ?string $end): string
     if (!$start) {
         return 'All day';
     }
-    $from = DateTimeImmutable::createFromFormat('H:i', $start);
-    $label = $from instanceof DateTimeImmutable ? $from->format('g:i A') : $start;
+    $from = DateTimeImmutable::createFromFormat('H:i', $start, app_timezone());
+    $label = $from instanceof DateTimeImmutable ? $from->format('g:i A T') : $start;
     if ($end) {
-        $to = DateTimeImmutable::createFromFormat('H:i', $end);
-        $label .= ' – ' . ($to instanceof DateTimeImmutable ? $to->format('g:i A') : $end);
+        $to = DateTimeImmutable::createFromFormat('H:i', $end, app_timezone());
+        $label .= ' – ' . ($to instanceof DateTimeImmutable ? $to->format('g:i A T') : $end);
     }
     return $label;
 }
@@ -2462,11 +2472,45 @@ function hours_between(?string $start, ?string $end): float
     if (!$start) {
         return 0.0;
     }
-    $from = parse_local_datetime($start) ?? new DateTimeImmutable($start);
+    $from = parse_local_datetime($start) ?? new DateTimeImmutable($start, app_timezone());
     $to = $end
-        ? (parse_local_datetime($end) ?? new DateTimeImmutable($end))
-        : new DateTimeImmutable('now');
+        ? (parse_local_datetime($end) ?? new DateTimeImmutable($end, app_timezone()))
+        : new DateTimeImmutable('now', app_timezone());
     $seconds = max(0, $to->getTimestamp() - $from->getTimestamp());
+    return round($seconds / 3600, 2);
+}
+
+function prime_time_hours(?string $start, ?string $end): float
+{
+    if (!$start) {
+        return 0.0;
+    }
+
+    $from = parse_local_datetime($start) ?? new DateTimeImmutable($start, app_timezone());
+    $to = $end
+        ? (parse_local_datetime($end) ?? new DateTimeImmutable($end, app_timezone()))
+        : new DateTimeImmutable('now', app_timezone());
+    if ($to <= $from) {
+        return 0.0;
+    }
+
+    $from = $from->setTimezone(app_timezone());
+    $to = $to->setTimezone(app_timezone());
+    $seconds = 0;
+    $day = $from->setTime(0, 0);
+    $lastDay = $to->setTime(0, 0);
+
+    while ($day <= $lastDay) {
+        $windowStart = $day->setTime(19, 0);
+        $windowEnd = $day->setTime(22, 0);
+        $overlapStart = $from > $windowStart ? $from : $windowStart;
+        $overlapEnd = $to < $windowEnd ? $to : $windowEnd;
+        if ($overlapEnd > $overlapStart) {
+            $seconds += $overlapEnd->getTimestamp() - $overlapStart->getTimestamp();
+        }
+        $day = $day->modify('+1 day');
+    }
+
     return round($seconds / 3600, 2);
 }
 
@@ -2897,5 +2941,168 @@ function delete_carousel_photo(int $id): void
     $path = carousel_media_path((string) $photo['filename']);
     if ($path !== null) {
         unlink($path);
+    }
+}
+
+function convert_chicago_stamp_to_eastern(?string $value): ?string
+{
+    if ($value === null) {
+        return null;
+    }
+    $value = trim($value);
+    if ($value === '') {
+        return $value;
+    }
+
+    $chicago = new DateTimeZone('America/Chicago');
+    $formats = [
+        'Y-m-d\TH:i:s' => 'Y-m-d\TH:i:s',
+        'Y-m-d\TH:i' => 'Y-m-d\TH:i',
+        'Y-m-d H:i:s' => 'Y-m-d H:i:s',
+    ];
+    foreach ($formats as $format => $output) {
+        $parsed = DateTimeImmutable::createFromFormat('!' . $format, $value, $chicago);
+        if ($parsed instanceof DateTimeImmutable) {
+            return $parsed->setTimezone(app_timezone())->format($output);
+        }
+    }
+
+    return $value;
+}
+
+function convert_chicago_date_time_to_eastern(string $date, string $time): array
+{
+    $date = trim($date);
+    $time = trim($time);
+    if ($date === '' || $time === '') {
+        return [$date, $time];
+    }
+
+    $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $date . ' ' . $time, new DateTimeZone('America/Chicago'));
+    if (!$parsed instanceof DateTimeImmutable) {
+        return [$date, $time];
+    }
+
+    $eastern = $parsed->setTimezone(app_timezone());
+    return [$eastern->format('Y-m-d'), $eastern->format('H:i')];
+}
+
+function migrate_stamp_column(string $table, string $idColumn, string $column): void
+{
+    $allowed = [
+        'timeclock_entries' => ['id', 'clock_in', 'clock_out'],
+        'timeclock_edits' => ['id', 'edited_at', 'before_clock_in', 'before_clock_out', 'after_clock_in', 'after_clock_out'],
+        'fto_applications' => ['id', 'submitted_at'],
+        'fto_signoffs' => ['application_id', 'signed_at'],
+        'calendar_events' => ['id', 'created_at'],
+        'psych_patients' => ['id', 'created_at'],
+        'psych_conditions' => ['id', 'noted_at'],
+        'psych_notes' => ['id', 'created_at'],
+        'psych_appointments' => ['id', 'created_at'],
+        'staff_notes' => ['id', 'created_at'],
+        'roster_claim_requests' => ['id', 'created_at'],
+        'meeting_notes' => ['id', 'created_at', 'updated_at'],
+        'eom_votes' => ['id', 'created_at'],
+        'carousel_photos' => ['id', 'created_at'],
+        'employees' => ['id', 'terminated_at'],
+    ];
+    if (!isset($allowed[$table]) || !in_array($idColumn, $allowed[$table], true) || !in_array($column, $allowed[$table], true)) {
+        throw new RuntimeException('Unknown time migration target.');
+    }
+
+    $rows = db()->query('SELECT `' . $idColumn . '`, `' . $column . '` FROM `' . $table . '`')->fetchAll();
+    $update = db()->prepare('UPDATE `' . $table . '` SET `' . $column . '` = ? WHERE `' . $idColumn . '` = ?');
+    foreach ($rows as $row) {
+        $current = $row[$column] ?? null;
+        if ($current === null || $current === '') {
+            continue;
+        }
+        $converted = convert_chicago_stamp_to_eastern((string) $current);
+        if ($converted !== null && $converted !== $current) {
+            $update->execute([$converted, $row[$idColumn]]);
+        }
+    }
+}
+
+function migrate_stored_times_to_eastern(): void
+{
+    if (db_imported('timezone_eastern')) {
+        return;
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        migrate_stamp_column('timeclock_entries', 'id', 'clock_in');
+        migrate_stamp_column('timeclock_entries', 'id', 'clock_out');
+        migrate_stamp_column('timeclock_edits', 'id', 'edited_at');
+        migrate_stamp_column('timeclock_edits', 'id', 'before_clock_in');
+        migrate_stamp_column('timeclock_edits', 'id', 'before_clock_out');
+        migrate_stamp_column('timeclock_edits', 'id', 'after_clock_in');
+        migrate_stamp_column('timeclock_edits', 'id', 'after_clock_out');
+        migrate_stamp_column('fto_applications', 'id', 'submitted_at');
+        $signoffs = $pdo->query('SELECT application_id, task_id, signed_at FROM fto_signoffs')->fetchAll();
+        $signoffUpdate = $pdo->prepare('UPDATE fto_signoffs SET signed_at = ? WHERE application_id = ? AND task_id = ?');
+        foreach ($signoffs as $signoff) {
+            $converted = convert_chicago_stamp_to_eastern((string) ($signoff['signed_at'] ?? ''));
+            if ($converted !== null && $converted !== (string) $signoff['signed_at']) {
+                $signoffUpdate->execute([$converted, $signoff['application_id'], $signoff['task_id']]);
+            }
+        }
+        migrate_stamp_column('calendar_events', 'id', 'created_at');
+        migrate_stamp_column('psych_patients', 'id', 'created_at');
+        migrate_stamp_column('psych_conditions', 'id', 'noted_at');
+        migrate_stamp_column('psych_notes', 'id', 'created_at');
+        migrate_stamp_column('psych_appointments', 'id', 'created_at');
+        migrate_stamp_column('staff_notes', 'id', 'created_at');
+        migrate_stamp_column('roster_claim_requests', 'id', 'created_at');
+        migrate_stamp_column('meeting_notes', 'id', 'created_at');
+        migrate_stamp_column('meeting_notes', 'id', 'updated_at');
+        migrate_stamp_column('eom_votes', 'id', 'created_at');
+        migrate_stamp_column('carousel_photos', 'id', 'created_at');
+        migrate_stamp_column('employees', 'id', 'terminated_at');
+
+        $events = $pdo->query('SELECT id, event_date, start_time, end_time FROM calendar_events')->fetchAll();
+        $eventUpdate = $pdo->prepare('UPDATE calendar_events SET event_date = ?, start_time = ?, end_time = ? WHERE id = ?');
+        foreach ($events as $event) {
+            [$startDate, $startTime] = convert_chicago_date_time_to_eastern((string) $event['event_date'], (string) $event['start_time']);
+            $endTime = (string) ($event['end_time'] ?? '');
+            if ($endTime !== '') {
+                [, $endTime] = convert_chicago_date_time_to_eastern((string) $event['event_date'], $endTime);
+            }
+            $eventUpdate->execute([$startDate, $startTime, $endTime, $event['id']]);
+        }
+
+        $appointments = $pdo->query('SELECT id, appt_date, start_time FROM psych_appointments')->fetchAll();
+        $appointmentUpdate = $pdo->prepare('UPDATE psych_appointments SET appt_date = ?, start_time = ? WHERE id = ?');
+        foreach ($appointments as $appointment) {
+            [$date, $time] = convert_chicago_date_time_to_eastern((string) $appointment['appt_date'], (string) $appointment['start_time']);
+            $appointmentUpdate->execute([$date, $time, $appointment['id']]);
+        }
+
+        $employees = $pdo->query('SELECT id, termination_history FROM employees')->fetchAll();
+        $historyUpdate = $pdo->prepare('UPDATE employees SET termination_history = ? WHERE id = ?');
+        foreach ($employees as $employee) {
+            $history = json_decode((string) ($employee['termination_history'] ?? ''), true);
+            if (!is_array($history) || !$history) {
+                continue;
+            }
+            foreach ($history as &$entry) {
+                if (!is_array($entry)) {
+                    continue;
+                }
+                $entry['removed_at'] = convert_chicago_stamp_to_eastern(isset($entry['removed_at']) ? (string) $entry['removed_at'] : null);
+            }
+            unset($entry);
+            $historyUpdate->execute([json_encode(array_values($history), JSON_UNESCAPED_SLASHES), $employee['id']]);
+        }
+
+        db_mark_imported('timezone_eastern');
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
     }
 }

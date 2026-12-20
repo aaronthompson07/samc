@@ -130,7 +130,7 @@ render_header('Calendar', 'calendar', $user);
   <div class="wrap">
     <p class="eyebrow">Hospital calendar</p>
     <h1>Events and meetings</h1>
-    <p class="lead">Staff can view the hospital calendar. High Command adds events and meetings.</p>
+    <p class="lead">Staff can view the hospital calendar. All times are Eastern. High Command adds events and meetings.</p>
   </div>
 </section>
 
@@ -207,10 +207,10 @@ render_header('Calendar', 'calendar', $user);
             <input type="date" name="date" required value="<?= h($selectedDay !== '' ? $selectedDay : $monthDate->format('Y-m-d')) ?>">
           </label>
           <div class="form-row">
-            <label>Start
+            <label>Start (Eastern)
               <input type="time" name="start" required>
             </label>
-            <label>End
+            <label>End (Eastern)
               <input type="time" name="end">
             </label>
           </div>

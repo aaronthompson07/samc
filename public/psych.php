@@ -52,7 +52,7 @@ render_header('Psych', 'psych', $user);
   <div class="wrap">
     <p class="eyebrow">Psychiatric care</p>
     <h1><?= $viewOnly ? 'Psych charts' : 'Your psych patients' ?></h1>
-    <p class="lead"><?= $viewOnly ? 'Medical Board can open every psych chart, note, condition, and appointment. Nothing on these pages can be changed from a Medical Board account.' : 'Open a chart to write notes, record conditions, and manage appointments. Use the psych calendar to see when those appointments fall.' ?></p>
+    <p class="lead"><?= $viewOnly ? 'Medical Board can open every psych chart, note, condition, and appointment. Nothing on these pages can be changed from a Medical Board account.' : 'Open a chart to write notes, record conditions, and manage appointments. Use the psych calendar to see when those appointments fall. All times are Eastern.' ?></p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="psych-calendar.php">Open psych calendar</a>
     </div>

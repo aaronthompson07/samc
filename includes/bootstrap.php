@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-date_default_timezone_set('America/Chicago');
+date_default_timezone_set('America/New_York');
 
 $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
     || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443')

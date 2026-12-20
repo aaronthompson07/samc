@@ -551,6 +551,7 @@ textarea { min-height: 110px; resize: vertical; }
   margin-top: 28px;
 }
 .stat-row.compact { grid-template-columns: repeat(2, 1fr); margin: 0 0 20px; }
+.stat-row.compact.three { grid-template-columns: repeat(3, 1fr); }
 .stat {
   padding: 18px 16px;
   border: 1px solid var(--line);
@@ -1295,6 +1296,7 @@ textarea { min-height: 110px; resize: vertical; }
   .dash-grid,
   .roster-grid,
   .stat-row,
+  .stat-row.compact.three,
   .book-toc {
     position: static;
     max-height: none;

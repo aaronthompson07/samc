@@ -136,8 +136,15 @@ $monthEntries = array_values(array_filter(
     static fn(array $entry): bool => str_starts_with((string) $entry['clock_in'], $monthKey)
 ));
 $monthHours = 0.0;
+$monthPtHours = 0.0;
+$primeTimeEntries = [];
 foreach ($monthEntries as $entry) {
     $monthHours += hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
+    $ptHours = prime_time_hours($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
+    $monthPtHours += $ptHours;
+    if ($ptHours > 0) {
+        $primeTimeEntries[] = $entry + ['pt_hours' => $ptHours];
+    }
 }
 
 render_header('Timeclock', 'timeclock', $user);
@@ -146,7 +153,7 @@ render_header('Timeclock', 'timeclock', $user);
   <div class="wrap">
     <p class="eyebrow">Timeclock</p>
     <h1>Your monthly duty sheet</h1>
-    <p class="lead">Clock in and out for the current watch. Correct a punch only with a written reason.</p>
+    <p class="lead">Clock in and out for the current watch. All times are Eastern. Correct a punch only with a written reason.</p>
   </div>
 </section>
 
@@ -183,11 +190,11 @@ render_header('Timeclock', 'timeclock', $user);
       <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
       <input type="hidden" name="action" value="add">
       <h2>Add a missed punch</h2>
-      <p class="muted">Use this if you forgot to clock in or out. A reason is required.</p>
-      <label>Clock in
+      <p class="muted">Use this if you forgot to clock in or out. Enter times in Eastern. A reason is required.</p>
+      <label>Clock in (Eastern)
         <input type="datetime-local" name="clock_in" required>
       </label>
-      <label>Clock out
+      <label>Clock out (Eastern)
         <input type="datetime-local" name="clock_out">
       </label>
       <label>Reason for adding this punch
@@ -209,9 +216,10 @@ render_header('Timeclock', 'timeclock', $user);
         <a class="btn btn-secondary" href="timeclock.php?month=<?= h($nextMonth) ?>">Next month</a>
       </div>
     </div>
-    <div class="stat-row compact">
+    <div class="stat-row compact three">
       <div class="stat"><strong><?= count($monthEntries) ?></strong><span>Punches this month</span></div>
       <div class="stat"><strong><?= h(number_format($monthHours, 2)) ?></strong><span>Hours this month</span></div>
+      <div class="stat"><strong><?= h(number_format($monthPtHours, 2)) ?></strong><span>PT hours this month</span></div>
     </div>
 
     <?php if (!$monthEntries): ?>
@@ -225,6 +233,7 @@ render_header('Timeclock', 'timeclock', $user);
               <th>Clock in</th>
               <th>Clock out</th>
               <th>Hours</th>
+              <th>PT hours</th>
               <th>Status</th>
               <th>Corrections</th>
               <th>Action</th>
@@ -242,6 +251,7 @@ render_header('Timeclock', 'timeclock', $user);
                 <td><?= h(format_clock($entry['clock_in'] ?? null)) ?></td>
                 <td><?= h(format_clock($entry['clock_out'] ?? null)) ?></td>
                 <td class="hours-cell"><?= h(number_format(hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null), 2)) ?></td>
+                <td class="hours-cell"><?= h(number_format(prime_time_hours($entry['clock_in'] ?? null, $entry['clock_out'] ?? null), 2)) ?></td>
                 <td>
                   <span class="duty-pill <?= $isOpen ? 'on' : 'off' ?>"><?= $isOpen ? 'Open' : 'Closed' ?></span>
                 </td>
@@ -262,7 +272,7 @@ render_header('Timeclock', 'timeclock', $user);
                 </td>
               </tr>
               <tr class="edit-row" id="edit-<?= h($entry['id']) ?>" hidden>
-                <td colspan="7">
+                <td colspan="8">
                   <?php if ($edits): ?>
                     <div class="edit-log">
                       <?php foreach ($edits as $edit): ?>
@@ -275,10 +285,10 @@ render_header('Timeclock', 'timeclock', $user);
                     <input type="hidden" name="action" value="edit">
                     <input type="hidden" name="entry_id" value="<?= h($entry['id']) ?>">
                     <div class="form-row">
-                      <label>Clock in
+                      <label>Clock in (Eastern)
                         <input type="datetime-local" name="clock_in" required value="<?= h(substr((string) $entry['clock_in'], 0, 16)) ?>">
                       </label>
-                      <label>Clock out
+                      <label>Clock out (Eastern)
                         <input type="datetime-local" name="clock_out" value="<?= h($entry['clock_out'] ? substr((string) $entry['clock_out'], 0, 16) : '') ?>">
                       </label>
                     </div>
@@ -288,6 +298,43 @@ render_header('Timeclock', 'timeclock', $user);
                     <button class="btn btn-primary" type="submit">Save correction</button>
                   </form>
                 </td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    <?php endif; ?>
+
+    <div class="section-head" style="margin-top: 28px;">
+      <div>
+        <p class="eyebrow">Prime time hours</p>
+        <h2>PT hours</h2>
+      </div>
+      <p><?= h(number_format($monthPtHours, 2)) ?> hours</p>
+    </div>
+    <p class="muted">Prime time is 7:00 PM to 10:00 PM Eastern. A punch is listed here when it clocks in, clocks out, or runs during that window. Only the time inside the window counts as PT hours.</p>
+    <?php if (!$primeTimeEntries): ?>
+      <p class="empty-note">No prime time punches recorded for this month.</p>
+    <?php else: ?>
+      <div class="table-wrap">
+        <table class="punch-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Clock in</th>
+              <th>Clock out</th>
+              <th>Hours</th>
+              <th>PT hours</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($primeTimeEntries as $entry): ?>
+              <tr>
+                <td><?= h(format_day($entry['clock_in'] ?? null)) ?></td>
+                <td><?= h(format_clock($entry['clock_in'] ?? null)) ?></td>
+                <td><?= h(format_clock($entry['clock_out'] ?? null)) ?></td>
+                <td class="hours-cell"><?= h(number_format(hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null), 2)) ?></td>
+                <td class="hours-cell"><?= h(number_format((float) $entry['pt_hours'], 2)) ?></td>
               </tr>
             <?php endforeach; ?>
           </tbody>

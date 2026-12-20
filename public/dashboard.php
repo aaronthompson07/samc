@@ -13,8 +13,10 @@ $monthEntries = array_filter(
     static fn(array $entry): bool => str_starts_with((string) $entry['clock_in'], $month)
 );
 $monthHours = 0.0;
+$monthPtHours = 0.0;
 foreach ($monthEntries as $entry) {
     $monthHours += hours_between($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
+    $monthPtHours += prime_time_hours($entry['clock_in'] ?? null, $entry['clock_out'] ?? null);
 }
 
 render_header('Home', 'dashboard', $user);
@@ -74,6 +76,7 @@ render_header('Home', 'dashboard', $user);
   <div class="wrap stat-row">
     <div class="stat"><strong><?= $open ? 'On duty' : 'Off duty' ?></strong><span>Current status</span></div>
     <div class="stat"><strong><?= h(number_format($monthHours, 2)) ?></strong><span>Hours this month</span></div>
+    <div class="stat"><strong><?= h(number_format($monthPtHours, 2)) ?></strong><span>PT hours this month</span></div>
     <div class="stat"><strong><?= count($monthEntries) ?></strong><span>Punches this month</span></div>
     <div class="stat"><strong><?= h($user['callsign']) ?></strong><span>Assigned callsign</span></div>
   </div>

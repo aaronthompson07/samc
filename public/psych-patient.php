@@ -153,7 +153,7 @@ render_header('Psych chart', 'psych', $user);
             <label>Date
               <input type="date" name="date" required value="<?= h(date('Y-m-d')) ?>">
             </label>
-            <label>Time
+            <label>Time (Eastern)
               <input type="time" name="start" required>
             </label>
           </div>

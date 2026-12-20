@@ -41,7 +41,7 @@ render_header('Psych calendar', 'psych', $user);
   <div class="wrap">
     <p class="eyebrow">Psychiatric care</p>
     <h1>Appointment calendar</h1>
-    <p class="lead">See when your psych appointments were scheduled, requested, or completed.</p>
+    <p class="lead">See when your psych appointments were scheduled, requested, or completed. All times are Eastern.</p>
     <div class="hero-actions">
       <a class="btn btn-secondary" href="psych.php">Back to patients</a>
     </div>
