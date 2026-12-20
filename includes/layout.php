@@ -55,6 +55,8 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="admin.php?section=hours" <?= $adminSection === 'hours' ? 'aria-current="page"' : '' ?>>Hours report</a>
           <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
           <a href="admin.php?section=roster" <?= $adminSection === 'roster' ? 'aria-current="page"' : '' ?>>Roster</a>
+          <a href="admin.php?section=approvals" <?= $adminSection === 'approvals' ? 'aria-current="page"' : '' ?>>Pending approvals</a>
+          <a href="admin.php?section=notes" <?= $adminSection === 'notes' ? 'aria-current="page"' : '' ?>>Employee notes</a>
           <?php if ($showAdminExtras): ?>
             <a href="admin.php?section=meetings" <?= $adminSection === 'meetings' ? 'aria-current="page"' : '' ?>>Meeting notes</a>
             <a href="admin.php?section=sops" <?= $adminSection === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
@@ -72,7 +74,10 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="calendar.php" <?= $active === 'calendar' ? 'aria-current="page"' : '' ?>>Calendar</a>
           <a href="meetings.php" <?= $active === 'meetings' ? 'aria-current="page"' : '' ?>>Meetings</a>
           <a href="vote.php" <?= $active === 'vote' ? 'aria-current="page"' : '' ?>>Vote</a>
-          <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>>FTO</a>
+          <a href="cert-request.php" <?= $active === 'cert-request' ? 'aria-current="page"' : '' ?>>Cert Request</a>
+          <?php if (employee_can_view_fto_signoff($user)): ?>
+            <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>>FTO</a>
+          <?php endif; ?>
           <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
           <?php if (employee_can_view_psych($user)): ?>
             <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>>Psych</a>

@@ -2137,6 +2137,11 @@ function employee_is_fto(array $employee): bool
     return !empty($employee['is_fto']);
 }
 
+function employee_can_view_fto_signoff(array $employee): bool
+{
+    return employee_is_fto($employee) || employee_is_medical_board($employee);
+}
+
 function fto_applications(): array
 {
     return store_read('fto.json');
@@ -2331,6 +2336,7 @@ function month_hours_report(string $monthKey): array
             'name' => $employee['name'],
             'badge' => employee_identifier($employee),
             'group' => $groups[$employee['group']] ?? $employee['group'],
+            'group_key' => (string) ($employee['group'] ?? ''),
             'callsign' => employee_identifier($employee),
             'punches' => $punches,
             'hours' => round($hours, 2),

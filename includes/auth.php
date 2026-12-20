@@ -145,6 +145,16 @@ function require_admin_view(): array
     return $user;
 }
 
+function require_fto_signoff_view(): array
+{
+    $user = require_login();
+    if (!employee_can_view_fto_signoff($user)) {
+        header('Location: dashboard.php');
+        exit;
+    }
+    return $user;
+}
+
 function reject_view_only_write(array $user): void
 {
     if (!employee_can_edit_portal($user)) {

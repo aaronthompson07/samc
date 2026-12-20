@@ -6,9 +6,15 @@ $user = require_login();
 $isFto = employee_is_fto($user);
 $applicationId = (string) ($_GET['id'] ?? '');
 $application = fto_application_by_id($applicationId);
+$canViewSignoff = employee_can_view_fto_signoff($user);
+$isOwner = $application !== null && (int) ($application['employee_id'] ?? 0) === (int) $user['id'];
 
 if ($application === null || ($application['status'] ?? '') === 'withdrawn') {
-    header('Location: fto.php');
+    header('Location: ' . ($canViewSignoff ? 'fto.php' : 'cert-request.php'));
+    exit;
+}
+if (!$isOwner && !$canViewSignoff) {
+    header('Location: cert-request.php');
     exit;
 }
 
@@ -87,7 +93,7 @@ $trainee = employee_by_id((int) $application['employee_id']);
 $progress = fto_progress($application);
 $signoffs = $application['signoffs'] ?? [];
 
-render_header('FTO Trainee', 'fto', $user);
+render_header('Training checklist', $canViewSignoff ? 'fto' : 'cert-request', $user);
 ?>
 <section class="page-hero">
   <div class="wrap">
@@ -97,7 +103,7 @@ render_header('FTO Trainee', 'fto', $user);
       <?= h($trainee ? employee_identifier($trainee) : '—') ?><?php $traineeTitle = $trainee ? employee_roster_title($trainee) : ''; ?><?= $traineeTitle !== '' ? ' · ' . h($traineeTitle) : '' ?> ·
       <?= h($progress['done']) ?> of <?= h($progress['total']) ?> demonstrations signed off
     </p>
-    <p><a href="fto.php">Back to FTO board</a></p>
+    <p><a href="<?= $canViewSignoff ? 'fto.php' : 'cert-request.php' ?>"><?= $canViewSignoff ? 'Back to FTO board' : 'Back to Cert Request' ?></a></p>
   </div>
 </section>
 

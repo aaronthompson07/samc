@@ -335,11 +335,13 @@ if (sopEditor) {
   });
 }
 
-const certBoard = document.querySelector("[data-cert-board]");
-if (certBoard) {
-  certBoard.querySelectorAll("form").forEach((form) => {
-    form.addEventListener("submit", () => {
-      sessionStorage.setItem("samcCertScroll", String(window.scrollY));
+const certBoards = document.querySelectorAll("[data-cert-board]");
+if (certBoards.length) {
+  certBoards.forEach((certBoard) => {
+    certBoard.querySelectorAll("form").forEach((form) => {
+      form.addEventListener("submit", () => {
+        sessionStorage.setItem("samcCertScroll", String(window.scrollY));
+      });
     });
   });
   const savedScroll = sessionStorage.getItem("samcCertScroll");

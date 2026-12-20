@@ -12,7 +12,7 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'certs', 'roster', 'meetings', 'sops', 'ai'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'sops', 'ai'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
@@ -196,7 +196,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flash = 'Claim request denied.';
                 $rosterAnchor = (string) ($target['group'] ?? '');
             }
-            $section = 'roster';
+            $section = 'approvals';
         } elseif ($action === 'remove_staff' || $action === 'restore_staff' || $action === 'delete_staff') {
             $employeeId = (int) ($_POST['employee_id'] ?? 0);
             $target = employee_by_id($employeeId);
@@ -235,8 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 delete_staff_note((int) ($_POST['note_id'] ?? 0));
                 $flash = 'Note deleted.';
             }
-            $section = 'roster';
-            $rosterAnchor = 'staff-notes';
+            $section = 'notes';
             $_GET['notes_for'] = (string) $employeeId;
         } elseif ($action === 'save_ai_key' || $action === 'clear_ai_key') {
             if (!$isHighCommand) {
@@ -292,11 +291,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if ($error === '' && $section === 'roster' && $flash !== '') {
             $_SESSION['admin_flash'] = $flash;
-            $hash = $rosterAnchor === 'staff-notes'
-                ? '#staff-notes'
-                : (isset($groups[$rosterAnchor]) ? '#admin-roster-' . $rosterAnchor : '');
-            $notesQuery = $rosterAnchor === 'staff-notes' ? '&notes_for=' . (int) ($_POST['employee_id'] ?? 0) : '';
-            header('Location: admin.php?section=roster' . $notesQuery . $hash);
+            $hash = isset($groups[$rosterAnchor]) ? '#admin-roster-' . $rosterAnchor : '';
+            header('Location: admin.php?section=roster' . $hash);
+            exit;
+        }
+        if ($error === '' && $section === 'approvals' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            header('Location: admin.php?section=approvals');
+            exit;
+        }
+        if ($error === '' && $section === 'notes' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            header('Location: admin.php?section=notes&notes_for=' . (int) ($_POST['employee_id'] ?? 0));
             exit;
         }
         if ($error === '' && $section === 'meetings' && $flash !== '') {
@@ -323,6 +329,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $editingMeeting = meeting_note_by_id($meetingId);
             }
         }
+        if (in_array($action, ['approve_claim', 'deny_claim'], true)) {
+            $section = 'approvals';
+        }
+        if (in_array($action, ['add_staff_note', 'delete_staff_note'], true)) {
+            $section = 'notes';
+            $_GET['notes_for'] = (string) ($_POST['employee_id'] ?? '');
+        }
     }
 }
 
@@ -348,6 +361,21 @@ $sopPageNumber = $editingSop ? (int) array_search($editingSop['id'], array_colum
 $tasks = fto_checklist($track);
 $report = month_hours_report($monthKey);
 $reportHours = array_sum(array_column($report, 'hours'));
+$hoursByGroup = [];
+foreach ($groups as $groupKey => $groupLabel) {
+    $hoursByGroup[$groupKey] = [];
+}
+foreach ($report as $row) {
+    $groupKey = (string) ($row['group_key'] ?? '');
+    if (!isset($hoursByGroup[$groupKey])) {
+        $hoursByGroup[$groupKey] = [];
+    }
+    $hoursByGroup[$groupKey][] = $row;
+}
+foreach ($hoursByGroup as &$groupRows) {
+    usort($groupRows, static fn(array $a, array $b): int => strnatcasecmp((string) $a['callsign'], (string) $b['callsign']));
+}
+unset($groupRows);
 $employees = employees_active();
 usort($employees, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
 $adminRosterGroups = [];
@@ -366,8 +394,6 @@ foreach ($groups as $groupKey => $groupLabel) {
     });
     $adminRosterGroups[$groupKey] = $members;
 }
-$certEmployees = $employees;
-usort($certEmployees, static fn(array $a, array $b): int => strnatcasecmp(employee_identifier($a), employee_identifier($b)));
 $pendingClaims = roster_claim_requests_pending();
 $notesFor = (int) ($_GET['notes_for'] ?? 0);
 $notesEmployee = $notesFor > 0 ? employee_by_id($notesFor) : null;
@@ -506,72 +532,125 @@ render_header('Admin', 'admin', $user, $section);
         <div class="stat"><strong><?= count($report) ?></strong><span>Staff listed</span></div>
         <div class="stat"><strong><?= h(number_format($reportHours, 2)) ?></strong><span>Total hours</span></div>
       </div>
-      <div class="table-wrap">
-        <table class="punch-table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Callsign</th>
-              <th>Group</th>
-              <th>Punches</th>
-              <th>Hours</th>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($report as $row): ?>
-              <tr>
-                <td><?= h($row['name']) ?></td>
-                <td><?= h($row['callsign']) ?></td>
-                <td><?= h($row['group']) ?></td>
-                <td><?= h($row['punches']) ?></td>
-                <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
+      <div class="chip-row">
+        <?php foreach ($groups as $key => $label): ?>
+          <a class="chip" href="#hours-<?= h($key) ?>"><?= h($label) ?></a>
+        <?php endforeach; ?>
+      </div>
+      <div class="admin-roster-stack">
+        <?php foreach ($groups as $key => $label): ?>
+          <?php
+            $groupRows = $hoursByGroup[$key] ?? [];
+            $groupHours = array_sum(array_column($groupRows, 'hours'));
+          ?>
+          <section class="admin-roster-group" id="hours-<?= h($key) ?>">
+            <div class="section-head">
+              <div>
+                <h2 class="eyebrow"><?= h($label) ?></h2>
+                <?php $range = roster_group_range_label($key); ?>
+                <?php if ($range !== ''): ?>
+                  <p class="roster-range"><?= h($range) ?></p>
+                <?php endif; ?>
+              </div>
+              <p><?= count($groupRows) ?> staff · <?= h(number_format((float) $groupHours, 2)) ?> hours</p>
+            </div>
+            <?php if (!$groupRows): ?>
+              <p class="empty-note">No staff in this group.</p>
+            <?php else: ?>
+              <div class="table-wrap">
+                <table class="punch-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Callsign</th>
+                      <th>Punches</th>
+                      <th>Hours</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach ($groupRows as $row): ?>
+                      <tr>
+                        <td><?= h($row['name']) ?></td>
+                        <td><?= h($row['callsign']) ?></td>
+                        <td><?= h($row['punches']) ?></td>
+                        <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
+                      </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+            <?php endif; ?>
+          </section>
+        <?php endforeach; ?>
       </div>
 
     <?php elseif ($section === 'certs'): ?>
       <div class="section-head">
         <div>
           <p class="eyebrow">Certifications</p>
-          <h2>Staff by callsign</h2>
+          <h2>Staff by group</h2>
         </div>
-        <p><?= count($certEmployees) ?> people</p>
+        <p><?= count($employees) ?> people</p>
       </div>
       <p class="cert-board-hint"><?= $canEdit ? 'Grey means they do not have it. Color means they do. Click a certification to add or remove it.' : 'Grey means they do not have it. Color means they do.' ?></p>
-      <div class="cert-board" data-cert-board>
-        <?php foreach ($certEmployees as $employee): ?>
-          <?php $held = employee_certification_map($employee); ?>
-          <article class="cert-board-row" id="cert-staff-<?= h((string) $employee['id']) ?>">
-            <strong class="cert-board-callsign"><?= h(employee_identifier($employee)) ?></strong>
-            <span class="cert-board-name"><?= h($employee['name']) ?></span>
-            <div class="cert-toggle-row">
-              <?php foreach ($tracks as $trackKey => $trackLabel): ?>
-                <?php
-                  $hasCert = isset($held[$trackKey]);
-                  $shortLabel = roster_certification_label($trackKey, $trackLabel);
-                  $specialty = roster_certification_is_specialty($trackKey);
-                ?>
-                <?php if ($canEdit): ?>
-                  <form method="post" action="admin.php?section=certs">
-                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="toggle_cert">
-                    <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
-                    <input type="hidden" name="track" value="<?= h($trackKey) ?>">
-                    <button
-                      class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"
-                      type="submit"
-                      aria-pressed="<?= $hasCert ? 'true' : 'false' ?>"
-                      title="<?= h(($hasCert ? 'Remove ' : 'Add ') . $trackLabel . ' for ' . employee_identifier($employee)) ?>"
-                    ><?= h($shortLabel) ?></button>
-                  </form>
-                <?php else: ?>
-                  <span class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"><?= h($shortLabel) ?></span>
+      <div class="chip-row">
+        <?php foreach ($groups as $key => $label): ?>
+          <a class="chip" href="#certs-<?= h($key) ?>"><?= h($label) ?></a>
+        <?php endforeach; ?>
+      </div>
+      <div class="admin-roster-stack" data-cert-board>
+        <?php foreach ($groups as $key => $label): ?>
+          <?php $members = $adminRosterGroups[$key] ?? []; ?>
+          <section class="admin-roster-group" id="certs-<?= h($key) ?>">
+            <div class="section-head">
+              <div>
+                <h2 class="eyebrow"><?= h($label) ?></h2>
+                <?php $range = roster_group_range_label($key); ?>
+                <?php if ($range !== ''): ?>
+                  <p class="roster-range"><?= h($range) ?></p>
                 <?php endif; ?>
-              <?php endforeach; ?>
+              </div>
+              <p><?= count($members) ?> staff</p>
             </div>
-          </article>
+            <?php if (!$members): ?>
+              <p class="empty-note">No staff in this group.</p>
+            <?php else: ?>
+              <div class="cert-board">
+                <?php foreach ($members as $employee): ?>
+                  <?php $held = employee_certification_map($employee); ?>
+                  <article class="cert-board-row" id="cert-staff-<?= h((string) $employee['id']) ?>">
+                    <strong class="cert-board-callsign"><?= h(employee_identifier($employee)) ?></strong>
+                    <span class="cert-board-name"><?= h($employee['name']) ?></span>
+                    <div class="cert-toggle-row">
+                      <?php foreach ($tracks as $trackKey => $trackLabel): ?>
+                        <?php
+                          $hasCert = isset($held[$trackKey]);
+                          $shortLabel = roster_certification_label($trackKey, $trackLabel);
+                          $specialty = roster_certification_is_specialty($trackKey);
+                        ?>
+                        <?php if ($canEdit): ?>
+                          <form method="post" action="admin.php?section=certs">
+                            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="toggle_cert">
+                            <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                            <input type="hidden" name="track" value="<?= h($trackKey) ?>">
+                            <button
+                              class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"
+                              type="submit"
+                              aria-pressed="<?= $hasCert ? 'true' : 'false' ?>"
+                              title="<?= h(($hasCert ? 'Remove ' : 'Add ') . $trackLabel . ' for ' . employee_identifier($employee)) ?>"
+                            ><?= h($shortLabel) ?></button>
+                          </form>
+                        <?php else: ?>
+                          <span class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"><?= h($shortLabel) ?></span>
+                        <?php endif; ?>
+                      <?php endforeach; ?>
+                    </div>
+                  </article>
+                <?php endforeach; ?>
+              </div>
+            <?php endif; ?>
+          </section>
         <?php endforeach; ?>
       </div>
     <?php elseif ($section === 'meetings'): ?>
@@ -772,7 +851,7 @@ render_header('Admin', 'admin', $user, $section);
           <p class="form-status"><?= ai_configured() ? h(ai_key_hint()) : 'No Gemini key is saved.' ?></p>
         </div>
       <?php endif; ?>
-    <?php else: ?>
+    <?php elseif ($section === 'approvals'): ?>
       <section class="panel" id="pending-claims">
         <h2>Pending ER-1 through ER-8 and Medical Board claims</h2>
         <p class="muted">High Command has to approve these claims before the Google account is linked. Other callsigns are claimed without approval.</p>
@@ -826,7 +905,7 @@ render_header('Admin', 'admin', $user, $section);
           </div>
         <?php endif; ?>
       </section>
-
+    <?php elseif ($section === 'roster'): ?>
       <?php if ($canEdit): ?>
       <form class="panel form admin-add" method="post">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
@@ -862,12 +941,11 @@ render_header('Admin', 'admin', $user, $section);
         </div>
         <p><?= count($employees) ?> people</p>
       </div>
-      <p class="muted"><?= $canEdit ? 'Save a callsign to set it by hand. Moving someone to another group gives them the next open callsign for that group. Removing someone frees their callsign so it can be used again. ER-1 through ER-4 keep the High Command titles for those callsigns.' : 'Medical Board can view the roster, Google links, termination reasons, and staff notes. Changes stay with High Command.' ?></p>
+      <p class="muted"><?= $canEdit ? 'Save a callsign to set it by hand. Moving someone to another group gives them the next open callsign for that group. Removing someone frees their callsign so it can be used again. ER-1 through ER-4 keep the High Command titles for those callsigns.' : 'Medical Board can view the roster, Google links, and termination reasons. Changes stay with High Command.' ?></p>
       <div class="chip-row">
         <?php foreach ($groups as $key => $label): ?>
           <a class="chip" href="#admin-roster-<?= h($key) ?>"><?= h($label) ?></a>
         <?php endforeach; ?>
-        <a class="chip" href="#staff-notes">Notes</a>
       </div>
       <div class="admin-roster-stack">
         <?php foreach ($groups as $key => $label): ?>
@@ -1041,12 +1119,12 @@ render_header('Admin', 'admin', $user, $section);
           </table>
         </div>
       <?php endif; ?>
-
+    <?php elseif ($section === 'notes'): ?>
       <section class="panel staff-notes" id="staff-notes">
-        <h2>Staff notes and points</h2>
-        <p class="muted"><?= $canEdit ? 'Add disciplinary notes or any other roster note. Each note records who wrote it. Points can be positive or negative and are totaled for that person.' : 'View disciplinary notes and points. Each note records who wrote it.' ?></p>
+        <h2>Employee notes and points</h2>
+        <p class="muted"><?= $canEdit ? 'Add disciplinary notes or any other employee note. Each note records who wrote it. Points can be positive or negative and are totaled for that person.' : 'View disciplinary notes and points. Each note records who wrote it.' ?></p>
         <form method="get" class="staff-notes-picker">
-          <input type="hidden" name="section" value="roster">
+          <input type="hidden" name="section" value="notes">
           <label>Staff member
             <select name="notes_for" required onchange="this.form.submit()">
               <option value="">Select a person</option>
