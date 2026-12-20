@@ -1,0 +1,761 @@
+<?php
+declare(strict_types=1);
+
+function app_config(): array
+{
+    static $config = null;
+    if (is_array($config)) {
+        return $config;
+    }
+
+    $path = ROOT_PATH . DIRECTORY_SEPARATOR . 'config.php';
+    if (!is_file($path)) {
+        throw new RuntimeException('Database config is missing. Copy config.example.php to config.php and add the MySQL details.');
+    }
+
+    $loaded = require $path;
+    if (!is_array($loaded) || !isset($loaded['db']) || !is_array($loaded['db'])) {
+        throw new RuntimeException('config.php must return a database configuration array.');
+    }
+
+    $config = $loaded;
+    return $config;
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo instanceof PDO) {
+        return $pdo;
+    }
+
+    $db = app_config()['db'];
+    $host = (string) ($db['host'] ?? 'localhost');
+    $port = (int) ($db['port'] ?? 3306);
+    $name = (string) ($db['name'] ?? '');
+    $user = (string) ($db['user'] ?? '');
+    $pass = (string) ($db['pass'] ?? '');
+    $charset = (string) ($db['charset'] ?? 'utf8mb4');
+
+    if ($name === '' || $user === '') {
+        throw new RuntimeException('config.php is missing the MySQL database name or user.');
+    }
+
+    $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host, $port, $name, $charset);
+    $pdo = new PDO($dsn, $user, $pass, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+
+    return $pdo;
+}
+
+function db_install(): void
+{
+    $pdo = db();
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS employees (
+            id INT UNSIGNED NOT NULL PRIMARY KEY,
+            badge VARCHAR(32) NOT NULL DEFAULT "",
+            callsign VARCHAR(32) NOT NULL DEFAULT "",
+            name VARCHAR(160) NOT NULL,
+            roster_group VARCHAR(40) NOT NULL,
+            title VARCHAR(160) NOT NULL DEFAULT "",
+            password_hash VARCHAR(255) NOT NULL,
+            active TINYINT(1) NOT NULL DEFAULT 1,
+            is_fto TINYINT(1) NOT NULL DEFAULT 0,
+            termination_reason TEXT NULL,
+            terminated_at VARCHAR(32) NULL,
+            terminated_by INT UNSIGNED NULL,
+            termination_history LONGTEXT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS employee_certs (
+            employee_id INT UNSIGNED NOT NULL,
+            track VARCHAR(40) NOT NULL,
+            PRIMARY KEY (employee_id, track)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS sops (
+            id VARCHAR(120) NOT NULL PRIMARY KEY,
+            sort_order INT NOT NULL,
+            chapter VARCHAR(190) NOT NULL DEFAULT "",
+            title VARCHAR(255) NOT NULL,
+            blocks_json LONGTEXT NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS timeclock_entries (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            clock_in VARCHAR(32) NOT NULL,
+            clock_out VARCHAR(32) NULL,
+            INDEX (employee_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS timeclock_edits (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            entry_id VARCHAR(40) NOT NULL,
+            edited_at VARCHAR(32) NOT NULL,
+            reason TEXT NOT NULL,
+            before_clock_in VARCHAR(32) NULL,
+            before_clock_out VARCHAR(32) NULL,
+            after_clock_in VARCHAR(32) NULL,
+            after_clock_out VARCHAR(32) NULL,
+            INDEX (entry_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS track_tasks (
+            track VARCHAR(40) NOT NULL,
+            task_id VARCHAR(40) NOT NULL,
+            label VARCHAR(255) NOT NULL,
+            sort_order INT NOT NULL,
+            PRIMARY KEY (track, task_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS fto_applications (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            track VARCHAR(40) NOT NULL,
+            statement TEXT NOT NULL,
+            submitted_at VARCHAR(32) NOT NULL,
+            status VARCHAR(32) NOT NULL,
+            INDEX (employee_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS fto_signoffs (
+            application_id VARCHAR(40) NOT NULL,
+            task_id VARCHAR(40) NOT NULL,
+            signed_by INT UNSIGNED NOT NULL,
+            signed_at VARCHAR(32) NOT NULL,
+            note TEXT NOT NULL,
+            PRIMARY KEY (application_id, task_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS calendar_events (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            type VARCHAR(20) NOT NULL,
+            title VARCHAR(190) NOT NULL,
+            event_date CHAR(10) NOT NULL,
+            start_time CHAR(5) NOT NULL,
+            end_time CHAR(5) NOT NULL,
+            location VARCHAR(190) NOT NULL DEFAULT "",
+            details TEXT NOT NULL,
+            created_by INT UNSIGNED NOT NULL,
+            created_at VARCHAR(32) NOT NULL,
+            INDEX (event_date)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS settings (
+            name VARCHAR(80) NOT NULL PRIMARY KEY,
+            value TEXT NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS psych_patients (
+            id INT UNSIGNED NOT NULL PRIMARY KEY,
+            name VARCHAR(160) NOT NULL,
+            username VARCHAR(32) NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            provider_id INT UNSIGNED NOT NULL DEFAULT 0,
+            active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at VARCHAR(32) NOT NULL,
+            UNIQUE KEY username (username)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS psych_conditions (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            patient_id INT UNSIGNED NOT NULL,
+            name VARCHAR(80) NOT NULL,
+            noted_by INT UNSIGNED NOT NULL,
+            noted_at VARCHAR(32) NOT NULL,
+            INDEX (patient_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS psych_notes (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            patient_id INT UNSIGNED NOT NULL,
+            provider_id INT UNSIGNED NOT NULL,
+            author_type VARCHAR(16) NOT NULL,
+            author_id INT UNSIGNED NOT NULL,
+            body TEXT NOT NULL,
+            visible_to_patient TINYINT(1) NOT NULL DEFAULT 1,
+            created_at VARCHAR(32) NOT NULL,
+            INDEX (patient_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS store_meta (
+            name VARCHAR(80) NOT NULL PRIMARY KEY,
+            value VARCHAR(255) NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS psych_appointments (
+            id VARCHAR(40) NOT NULL PRIMARY KEY,
+            patient_id INT UNSIGNED NOT NULL,
+            provider_id INT UNSIGNED NOT NULL,
+            appt_date CHAR(10) NOT NULL,
+            start_time CHAR(5) NOT NULL,
+            details TEXT NOT NULL,
+            status VARCHAR(20) NOT NULL,
+            requested_by VARCHAR(16) NOT NULL,
+            created_at VARCHAR(32) NOT NULL,
+            INDEX (patient_id),
+            INDEX (provider_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+}
+
+function db_table_count(string $table): int
+{
+    $allowed = [
+        'employees',
+        'sops',
+        'timeclock_entries',
+        'track_tasks',
+        'fto_applications',
+        'calendar_events',
+        'settings',
+        'psych_patients',
+    ];
+    if (!in_array($table, $allowed, true)) {
+        throw new RuntimeException('Unknown table.');
+    }
+    return (int) db()->query('SELECT COUNT(*) FROM `' . $table . '`')->fetchColumn();
+}
+
+function db_imported(string $name): bool
+{
+    $stmt = db()->prepare('SELECT value FROM store_meta WHERE name = ?');
+    $stmt->execute([$name]);
+    return (string) $stmt->fetchColumn() === '1';
+}
+
+function db_mark_imported(string $name): void
+{
+    $stmt = db()->prepare('INSERT INTO store_meta (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)');
+    $stmt->execute([$name, '1']);
+}
+
+function store_json_file(string $file): ?array
+{
+    $path = STORAGE_PATH . DIRECTORY_SEPARATOR . $file;
+    if (!is_file($path)) {
+        return null;
+    }
+    $data = json_decode((string) file_get_contents($path), true);
+    return is_array($data) ? $data : null;
+}
+
+function db_load_collection(string $file): array
+{
+    return match ($file) {
+        'employees.json' => db_load_employees(),
+        'sops.json' => db_load_sops(),
+        'timeclock.json' => db_load_timeclock(),
+        'tracks.json' => db_load_tracks(),
+        'fto.json' => db_load_fto(),
+        'calendar.json' => db_load_calendar(),
+        'ai.json' => db_load_ai(),
+        'psych.json' => db_load_psych(),
+        default => throw new RuntimeException('Unknown data collection: ' . $file),
+    };
+}
+
+function db_save_collection(string $file, array $data): void
+{
+    match ($file) {
+        'employees.json' => db_save_employees($data),
+        'sops.json' => db_save_sops($data),
+        'timeclock.json' => db_save_timeclock($data),
+        'tracks.json' => db_save_tracks($data),
+        'fto.json' => db_save_fto($data),
+        'calendar.json' => db_save_calendar($data),
+        'ai.json' => db_save_ai($data),
+        'psych.json' => db_save_psych($data),
+        default => throw new RuntimeException('Unknown data collection: ' . $file),
+    };
+}
+
+function db_load_employees(): array
+{
+    $employees = [];
+    foreach (db()->query('SELECT * FROM employees ORDER BY id ASC') as $row) {
+        $history = json_decode((string) ($row['termination_history'] ?? ''), true);
+        $employee = [
+            'id' => (int) $row['id'],
+            'badge' => (string) $row['badge'],
+            'name' => (string) $row['name'],
+            'group' => (string) $row['roster_group'],
+            'title' => (string) $row['title'],
+            'callsign' => (string) $row['callsign'],
+            'password_hash' => (string) $row['password_hash'],
+            'active' => (int) $row['active'] === 1,
+            'is_fto' => (int) $row['is_fto'] === 1,
+            'certs' => [],
+        ];
+        if (trim((string) ($row['termination_reason'] ?? '')) !== '') {
+            $employee['termination_reason'] = (string) $row['termination_reason'];
+            $employee['terminated_at'] = $row['terminated_at'];
+            $employee['terminated_by'] = $row['terminated_by'] !== null ? (int) $row['terminated_by'] : null;
+        }
+        if (is_array($history) && $history) {
+            $employee['termination_history'] = $history;
+        }
+        $employees[(int) $row['id']] = $employee;
+    }
+
+    foreach (db()->query('SELECT employee_id, track FROM employee_certs ORDER BY employee_id ASC, track ASC') as $row) {
+        $id = (int) $row['employee_id'];
+        if (isset($employees[$id])) {
+            $employees[$id]['certs'][] = (string) $row['track'];
+        }
+    }
+
+    return array_values($employees);
+}
+
+function db_save_employees(array $employees): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM employee_certs');
+    $pdo->exec('DELETE FROM employees');
+    $insert = $pdo->prepare(
+        'INSERT INTO employees (
+            id, badge, callsign, name, roster_group, title, password_hash, active, is_fto,
+            termination_reason, terminated_at, terminated_by, termination_history
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $cert = $pdo->prepare('INSERT INTO employee_certs (employee_id, track) VALUES (?, ?)');
+
+    foreach ($employees as $employee) {
+        $history = $employee['termination_history'] ?? [];
+        $insert->execute([
+            (int) ($employee['id'] ?? 0),
+            (string) ($employee['badge'] ?? ''),
+            (string) ($employee['callsign'] ?? ''),
+            (string) ($employee['name'] ?? ''),
+            (string) ($employee['group'] ?? ''),
+            (string) ($employee['title'] ?? ''),
+            (string) ($employee['password_hash'] ?? ''),
+            !empty($employee['active']) ? 1 : 0,
+            !empty($employee['is_fto']) ? 1 : 0,
+            isset($employee['termination_reason']) ? (string) $employee['termination_reason'] : null,
+            isset($employee['terminated_at']) ? (string) $employee['terminated_at'] : null,
+            isset($employee['terminated_by']) ? (int) $employee['terminated_by'] : null,
+            is_array($history) && $history ? json_encode(array_values($history), JSON_UNESCAPED_SLASHES) : null,
+        ]);
+        foreach ($employee['certs'] ?? [] as $track) {
+            $track = trim((string) $track);
+            if ($track !== '') {
+                $cert->execute([(int) ($employee['id'] ?? 0), $track]);
+            }
+        }
+    }
+}
+
+function db_load_sops(): array
+{
+    $sops = [];
+    foreach (db()->query('SELECT * FROM sops ORDER BY sort_order ASC, id ASC') as $row) {
+        $blocks = json_decode((string) $row['blocks_json'], true);
+        $sops[] = [
+            'id' => (string) $row['id'],
+            'chapter' => (string) $row['chapter'],
+            'title' => (string) $row['title'],
+            'blocks' => is_array($blocks) ? $blocks : [],
+        ];
+    }
+    return $sops;
+}
+
+function db_save_sops(array $sops): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM sops');
+    $insert = $pdo->prepare('INSERT INTO sops (id, sort_order, chapter, title, blocks_json) VALUES (?, ?, ?, ?, ?)');
+    foreach (array_values($sops) as $index => $sop) {
+        $blocks = $sop['blocks'] ?? [];
+        $insert->execute([
+            (string) ($sop['id'] ?? ''),
+            $index,
+            (string) ($sop['chapter'] ?? ''),
+            (string) ($sop['title'] ?? ''),
+            json_encode(is_array($blocks) ? $blocks : [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ]);
+    }
+}
+
+function db_load_timeclock(): array
+{
+    $entries = [];
+    foreach (db()->query('SELECT * FROM timeclock_entries ORDER BY clock_in ASC, id ASC') as $row) {
+        $entries[(string) $row['id']] = [
+            'id' => (string) $row['id'],
+            'employee_id' => (int) $row['employee_id'],
+            'clock_in' => (string) $row['clock_in'],
+            'clock_out' => $row['clock_out'] !== null && $row['clock_out'] !== '' ? (string) $row['clock_out'] : null,
+            'edits' => [],
+        ];
+    }
+    foreach (db()->query('SELECT * FROM timeclock_edits ORDER BY id ASC') as $row) {
+        $id = (string) $row['entry_id'];
+        if (!isset($entries[$id])) {
+            continue;
+        }
+        $entries[$id]['edits'][] = [
+            'at' => (string) $row['edited_at'],
+            'reason' => (string) $row['reason'],
+            'before' => [
+                'clock_in' => $row['before_clock_in'],
+                'clock_out' => $row['before_clock_out'],
+            ],
+            'after' => [
+                'clock_in' => $row['after_clock_in'],
+                'clock_out' => $row['after_clock_out'],
+            ],
+        ];
+    }
+    return array_values($entries);
+}
+
+function db_save_timeclock(array $entries): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM timeclock_edits');
+    $pdo->exec('DELETE FROM timeclock_entries');
+    $insert = $pdo->prepare('INSERT INTO timeclock_entries (id, employee_id, clock_in, clock_out) VALUES (?, ?, ?, ?)');
+    $edit = $pdo->prepare(
+        'INSERT INTO timeclock_edits (
+            entry_id, edited_at, reason, before_clock_in, before_clock_out, after_clock_in, after_clock_out
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    foreach ($entries as $entry) {
+        $id = (string) ($entry['id'] ?? '');
+        $insert->execute([
+            $id,
+            (int) ($entry['employee_id'] ?? 0),
+            (string) ($entry['clock_in'] ?? ''),
+            !empty($entry['clock_out']) ? (string) $entry['clock_out'] : null,
+        ]);
+        foreach ($entry['edits'] ?? [] as $item) {
+            $before = is_array($item['before'] ?? null) ? $item['before'] : [];
+            $after = is_array($item['after'] ?? null) ? $item['after'] : [];
+            $edit->execute([
+                $id,
+                (string) ($item['at'] ?? ''),
+                (string) ($item['reason'] ?? ''),
+                $before['clock_in'] ?? null,
+                $before['clock_out'] ?? null,
+                $after['clock_in'] ?? null,
+                $after['clock_out'] ?? null,
+            ]);
+        }
+    }
+}
+
+function db_load_tracks(): array
+{
+    $lists = [];
+    foreach (db()->query('SELECT track, task_id, label FROM track_tasks ORDER BY track ASC, sort_order ASC, task_id ASC') as $row) {
+        $track = (string) $row['track'];
+        $lists[$track][$row['task_id']] = (string) $row['label'];
+    }
+    return $lists;
+}
+
+function db_save_tracks(array $lists): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM track_tasks');
+    $insert = $pdo->prepare('INSERT INTO track_tasks (track, task_id, label, sort_order) VALUES (?, ?, ?, ?)');
+    foreach ($lists as $track => $tasks) {
+        if (!is_array($tasks)) {
+            continue;
+        }
+        $order = 0;
+        foreach ($tasks as $taskId => $label) {
+            $insert->execute([(string) $track, (string) $taskId, (string) $label, $order]);
+            $order++;
+        }
+    }
+}
+
+function db_load_fto(): array
+{
+    $applications = [];
+    foreach (db()->query('SELECT * FROM fto_applications ORDER BY submitted_at ASC, id ASC') as $row) {
+        $applications[(string) $row['id']] = [
+            'id' => (string) $row['id'],
+            'employee_id' => (int) $row['employee_id'],
+            'track' => (string) $row['track'],
+            'statement' => (string) $row['statement'],
+            'submitted_at' => (string) $row['submitted_at'],
+            'status' => (string) $row['status'],
+            'signoffs' => [],
+        ];
+    }
+    foreach (db()->query('SELECT * FROM fto_signoffs') as $row) {
+        $id = (string) $row['application_id'];
+        if (!isset($applications[$id])) {
+            continue;
+        }
+        $applications[$id]['signoffs'][(string) $row['task_id']] = [
+            'signed_by' => (int) $row['signed_by'],
+            'signed_at' => (string) $row['signed_at'],
+            'note' => (string) $row['note'],
+        ];
+    }
+    return array_values($applications);
+}
+
+function db_save_fto(array $applications): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM fto_signoffs');
+    $pdo->exec('DELETE FROM fto_applications');
+    $insert = $pdo->prepare(
+        'INSERT INTO fto_applications (id, employee_id, track, statement, submitted_at, status) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    $signoff = $pdo->prepare(
+        'INSERT INTO fto_signoffs (application_id, task_id, signed_by, signed_at, note) VALUES (?, ?, ?, ?, ?)'
+    );
+    foreach ($applications as $application) {
+        $id = (string) ($application['id'] ?? '');
+        $insert->execute([
+            $id,
+            (int) ($application['employee_id'] ?? 0),
+            (string) ($application['track'] ?? ''),
+            (string) ($application['statement'] ?? ''),
+            (string) ($application['submitted_at'] ?? ''),
+            (string) ($application['status'] ?? ''),
+        ]);
+        foreach ($application['signoffs'] ?? [] as $taskId => $sign) {
+            if (!is_array($sign)) {
+                continue;
+            }
+            $signoff->execute([
+                $id,
+                (string) $taskId,
+                (int) ($sign['signed_by'] ?? 0),
+                (string) ($sign['signed_at'] ?? ''),
+                (string) ($sign['note'] ?? ''),
+            ]);
+        }
+    }
+}
+
+function db_load_calendar(): array
+{
+    $events = [];
+    foreach (db()->query('SELECT * FROM calendar_events ORDER BY event_date ASC, start_time ASC, id ASC') as $row) {
+        $events[] = [
+            'id' => (string) $row['id'],
+            'type' => (string) $row['type'],
+            'title' => (string) $row['title'],
+            'date' => (string) $row['event_date'],
+            'start' => (string) $row['start_time'],
+            'end' => (string) $row['end_time'],
+            'location' => (string) $row['location'],
+            'details' => (string) $row['details'],
+            'created_by' => (int) $row['created_by'],
+            'created_at' => (string) $row['created_at'],
+        ];
+    }
+    return $events;
+}
+
+function db_save_calendar(array $events): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM calendar_events');
+    $insert = $pdo->prepare(
+        'INSERT INTO calendar_events (
+            id, type, title, event_date, start_time, end_time, location, details, created_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    foreach ($events as $event) {
+        $insert->execute([
+            (string) ($event['id'] ?? ''),
+            (string) ($event['type'] ?? ''),
+            (string) ($event['title'] ?? ''),
+            (string) ($event['date'] ?? ''),
+            (string) ($event['start'] ?? ''),
+            (string) ($event['end'] ?? ''),
+            (string) ($event['location'] ?? ''),
+            (string) ($event['details'] ?? ''),
+            (int) ($event['created_by'] ?? 0),
+            (string) ($event['created_at'] ?? ''),
+        ]);
+    }
+}
+
+function db_load_ai(): array
+{
+    $config = [];
+    foreach (db()->query('SELECT name, value FROM settings') as $row) {
+        $config[(string) $row['name']] = (string) $row['value'];
+    }
+    return $config;
+}
+
+function db_save_ai(array $config): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM settings');
+    $insert = $pdo->prepare('INSERT INTO settings (name, value) VALUES (?, ?)');
+    foreach (['provider', 'model', 'api_key'] as $name) {
+        $insert->execute([$name, (string) ($config[$name] ?? '')]);
+    }
+}
+
+function db_load_psych(): array
+{
+    $patients = [];
+    foreach (db()->query('SELECT * FROM psych_patients ORDER BY id ASC') as $row) {
+        $patients[(int) $row['id']] = [
+            'id' => (int) $row['id'],
+            'name' => (string) $row['name'],
+            'username' => (string) $row['username'],
+            'password_hash' => (string) $row['password_hash'],
+            'provider_id' => (int) $row['provider_id'],
+            'conditions' => [],
+            'active' => (int) $row['active'] === 1,
+            'created_at' => (string) $row['created_at'],
+        ];
+    }
+    foreach (db()->query('SELECT * FROM psych_conditions ORDER BY noted_at ASC, id ASC') as $row) {
+        $id = (int) $row['patient_id'];
+        if (!isset($patients[$id])) {
+            continue;
+        }
+        $patients[$id]['conditions'][] = [
+            'id' => (string) $row['id'],
+            'name' => (string) $row['name'],
+            'noted_by' => (int) $row['noted_by'],
+            'noted_at' => (string) $row['noted_at'],
+        ];
+    }
+
+    $notes = [];
+    foreach (db()->query('SELECT * FROM psych_notes ORDER BY created_at ASC, id ASC') as $row) {
+        $notes[] = [
+            'id' => (string) $row['id'],
+            'patient_id' => (int) $row['patient_id'],
+            'provider_id' => (int) $row['provider_id'],
+            'author_type' => (string) $row['author_type'],
+            'author_id' => (int) $row['author_id'],
+            'body' => (string) $row['body'],
+            'visible_to_patient' => (int) $row['visible_to_patient'] === 1,
+            'created_at' => (string) $row['created_at'],
+        ];
+    }
+
+    $appointments = [];
+    foreach (db()->query('SELECT * FROM psych_appointments ORDER BY appt_date ASC, start_time ASC, id ASC') as $row) {
+        $appointments[] = [
+            'id' => (string) $row['id'],
+            'patient_id' => (int) $row['patient_id'],
+            'provider_id' => (int) $row['provider_id'],
+            'date' => (string) $row['appt_date'],
+            'start' => (string) $row['start_time'],
+            'details' => (string) $row['details'],
+            'status' => (string) $row['status'],
+            'requested_by' => (string) $row['requested_by'],
+            'created_at' => (string) $row['created_at'],
+        ];
+    }
+
+    return [
+        'patients' => array_values($patients),
+        'notes' => $notes,
+        'appointments' => $appointments,
+    ];
+}
+
+function db_save_psych(array $data): void
+{
+    $pdo = db();
+    $pdo->exec('DELETE FROM psych_conditions');
+    $pdo->exec('DELETE FROM psych_notes');
+    $pdo->exec('DELETE FROM psych_appointments');
+    $pdo->exec('DELETE FROM psych_patients');
+
+    $patientInsert = $pdo->prepare(
+        'INSERT INTO psych_patients (id, name, username, password_hash, provider_id, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    $conditionInsert = $pdo->prepare(
+        'INSERT INTO psych_conditions (id, patient_id, name, noted_by, noted_at) VALUES (?, ?, ?, ?, ?)'
+    );
+    foreach ($data['patients'] ?? [] as $patient) {
+        $id = (int) ($patient['id'] ?? 0);
+        $patientInsert->execute([
+            $id,
+            (string) ($patient['name'] ?? ''),
+            (string) ($patient['username'] ?? ''),
+            (string) ($patient['password_hash'] ?? ''),
+            (int) ($patient['provider_id'] ?? 0),
+            !empty($patient['active']) ? 1 : 0,
+            (string) ($patient['created_at'] ?? ''),
+        ]);
+        foreach ($patient['conditions'] ?? [] as $condition) {
+            $conditionInsert->execute([
+                (string) ($condition['id'] ?? ''),
+                $id,
+                (string) ($condition['name'] ?? ''),
+                (int) ($condition['noted_by'] ?? 0),
+                (string) ($condition['noted_at'] ?? ''),
+            ]);
+        }
+    }
+
+    $noteInsert = $pdo->prepare(
+        'INSERT INTO psych_notes (
+            id, patient_id, provider_id, author_type, author_id, body, visible_to_patient, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    foreach ($data['notes'] ?? [] as $note) {
+        $visible = array_key_exists('visible_to_patient', $note) ? !empty($note['visible_to_patient']) : true;
+        $noteInsert->execute([
+            (string) ($note['id'] ?? ''),
+            (int) ($note['patient_id'] ?? 0),
+            (int) ($note['provider_id'] ?? 0),
+            (string) ($note['author_type'] ?? ''),
+            (int) ($note['author_id'] ?? 0),
+            (string) ($note['body'] ?? ''),
+            $visible ? 1 : 0,
+            (string) ($note['created_at'] ?? ''),
+        ]);
+    }
+
+    $appointmentInsert = $pdo->prepare(
+        'INSERT INTO psych_appointments (
+            id, patient_id, provider_id, appt_date, start_time, details, status, requested_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    foreach ($data['appointments'] ?? [] as $appointment) {
+        $appointmentInsert->execute([
+            (string) ($appointment['id'] ?? ''),
+            (int) ($appointment['patient_id'] ?? 0),
+            (int) ($appointment['provider_id'] ?? 0),
+            (string) ($appointment['date'] ?? ''),
+            (string) ($appointment['start'] ?? ''),
+            (string) ($appointment['details'] ?? ''),
+            (string) ($appointment['status'] ?? ''),
+            (string) ($appointment['requested_by'] ?? ''),
+            (string) ($appointment['created_at'] ?? ''),
+        ]);
+    }
+}

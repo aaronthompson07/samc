@@ -1,4 +1,5 @@
 # Local secrets and live portal data
+config.php
 storage/ai.json
 storage/employees.json
 storage/timeclock.json

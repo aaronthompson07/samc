@@ -1,73 +1,38 @@
 <?php
 declare(strict_types=1);
 
-function store_path(string $file): string
-{
-    return STORAGE_PATH . DIRECTORY_SEPARATOR . $file;
-}
-
 function store_read(string $file): array
 {
-    $path = store_path($file);
-    if (!is_file($path)) {
-        return [];
-    }
-
-    $handle = fopen($path, 'rb');
-    if ($handle === false) {
-        return [];
-    }
-
-    flock($handle, LOCK_SH);
-    $raw = stream_get_contents($handle);
-    flock($handle, LOCK_UN);
-    fclose($handle);
-
-    $data = json_decode($raw ?: '[]', true);
-    return is_array($data) ? $data : [];
+    return db_load_collection($file);
 }
 
 function store_write(string $file, array $data): void
 {
-    $path = store_path($file);
-    $handle = fopen($path, 'c+b');
-    if ($handle === false) {
-        throw new RuntimeException('Unable to write storage file: ' . $file);
-    }
-
-    flock($handle, LOCK_EX);
-    ftruncate($handle, 0);
-    rewind($handle);
-    fwrite($handle, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-    fflush($handle);
-    flock($handle, LOCK_UN);
-    fclose($handle);
+    db_save_collection($file, $data);
 }
 
 function store_update(string $file, callable $mutator): array
 {
-    $path = store_path($file);
-    $handle = fopen($path, 'c+b');
-    if ($handle === false) {
-        throw new RuntimeException('Unable to update storage file: ' . $file);
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $locked = (int) $pdo->query("SELECT GET_LOCK('samc_store', 15)")->fetchColumn();
+        if ($locked !== 1) {
+            throw new RuntimeException('The database is busy. Try again.');
+        }
+        $data = db_load_collection($file);
+        $data = $mutator($data);
+        db_save_collection($file, $data);
+        $pdo->query("SELECT RELEASE_LOCK('samc_store')");
+        $pdo->commit();
+        return $data;
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->query("SELECT RELEASE_LOCK('samc_store')");
+            $pdo->rollBack();
+        }
+        throw $exception;
     }
-
-    flock($handle, LOCK_EX);
-    $raw = stream_get_contents($handle);
-    $data = json_decode($raw ?: '[]', true);
-    if (!is_array($data)) {
-        $data = [];
-    }
-
-    $data = $mutator($data);
-    rewind($handle);
-    ftruncate($handle, 0);
-    fwrite($handle, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-    fflush($handle);
-    flock($handle, LOCK_UN);
-    fclose($handle);
-
-    return $data;
 }
 
 function roster_groups(): array
@@ -322,33 +287,43 @@ function store_ensure(): void
         mkdir($sopMedia, 0775, true);
     }
 
-    if (!is_file(store_path('employees.json'))) {
-        store_write('employees.json', seed_employees());
+    db_install();
+
+    if (!db_imported('employees')) {
+        store_write('employees.json', store_json_file('employees.json') ?? seed_employees());
+        db_mark_imported('employees');
     }
-    if (!is_file(store_path('sops.json'))) {
-        store_write('sops.json', seed_sops());
+    if (!db_imported('sops')) {
+        store_write('sops.json', store_json_file('sops.json') ?? seed_sops());
+        db_mark_imported('sops');
     }
-    if (!is_file(store_path('timeclock.json'))) {
-        store_write('timeclock.json', seed_timeclock());
+    if (!db_imported('timeclock')) {
+        store_write('timeclock.json', store_json_file('timeclock.json') ?? seed_timeclock());
+        db_mark_imported('timeclock');
     }
-    if (!is_file(store_path('fto.json'))) {
-        store_write('fto.json', []);
+    if (!db_imported('fto')) {
+        store_write('fto.json', store_json_file('fto.json') ?? []);
+        db_mark_imported('fto');
     }
-    if (!is_file(store_path('tracks.json'))) {
-        store_write('tracks.json', seed_track_tasks());
+    if (!db_imported('tracks')) {
+        store_write('tracks.json', store_json_file('tracks.json') ?? seed_track_tasks());
+        db_mark_imported('tracks');
     }
-    if (!is_file(store_path('calendar.json'))) {
-        store_write('calendar.json', seed_calendar());
+    if (!db_imported('calendar')) {
+        store_write('calendar.json', store_json_file('calendar.json') ?? seed_calendar());
+        db_mark_imported('calendar');
     }
-    if (!is_file(store_path('ai.json'))) {
-        store_write('ai.json', [
+    if (!db_imported('ai')) {
+        store_write('ai.json', store_json_file('ai.json') ?? [
             'provider' => 'gemini',
             'model' => 'gemini-3.5-flash-lite',
             'api_key' => '',
         ]);
+        db_mark_imported('ai');
     }
-    if (!is_file(store_path('psych.json'))) {
-        store_write('psych.json', seed_psych());
+    if (!db_imported('psych')) {
+        store_write('psych.json', store_json_file('psych.json') ?? seed_psych());
+        db_mark_imported('psych');
     }
 
     $seedTracks = seed_track_tasks();
@@ -362,14 +337,12 @@ function store_ensure(): void
         return $lists;
     });
 
-    if (is_file(store_path('fto.json'))) {
-        store_update('fto.json', static function (array $applications): array {
+    store_update('fto.json', static function (array $applications): array {
             return array_values(array_filter(
                 $applications,
                 static fn(array $application): bool => ($application['track'] ?? '') !== 'therapist'
             ));
         });
-    }
 
     store_update('employees.json', static function (array $employees): array {
         foreach ($employees as &$employee) {
@@ -410,8 +383,7 @@ function store_ensure(): void
         return migrate_roster_assignments($employees);
     });
 
-    if (is_file(store_path('sops.json'))) {
-        store_update('sops.json', static function (array $sops): array {
+    store_update('sops.json', static function (array $sops): array {
             foreach ($sops as &$sop) {
                 if (isset($sop['list']) && is_array($sop['list'])) {
                     foreach ($sop['list'] as &$item) {
@@ -457,10 +429,8 @@ function store_ensure(): void
             unset($sop);
             return $sops;
         });
-    }
 
-    if (is_file(store_path('calendar.json'))) {
-        store_update('calendar.json', static function (array $events): array {
+    store_update('calendar.json', static function (array $events): array {
             foreach ($events as &$event) {
                 $details = (string) ($event['details'] ?? '');
                 if ($details === 'Confirm holiday watch coverage with High and Low Command.') {
@@ -473,7 +443,6 @@ function store_ensure(): void
             unset($event);
             return $events;
         });
-    }
 }
 
 function seed_employees(): array
@@ -527,7 +496,7 @@ function seed_employees(): array
 
 function seed_sops(): array
 {
-    $seed = store_read('sops-seed.json');
+    $seed = store_json_file('sops-seed.json');
     return is_array($seed) ? $seed : [];
 }
 

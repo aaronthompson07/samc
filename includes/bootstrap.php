@@ -15,10 +15,21 @@ define('ROOT_PATH', dirname(__DIR__));
 define('STORAGE_PATH', ROOT_PATH . DIRECTORY_SEPARATOR . 'storage');
 define('PUBLIC_PATH', ROOT_PATH . DIRECTORY_SEPARATOR . 'public');
 
+require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/store.php';
 require_once __DIR__ . '/psych.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/ai.php';
 require_once __DIR__ . '/layout.php';
 
-store_ensure();
+try {
+    store_ensure();
+} catch (Throwable $exception) {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=UTF-8');
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>SAMC setup</title></head><body>';
+    echo '<h1>SAMC could not open the database</h1>';
+    echo '<p>' . htmlspecialchars($exception->getMessage(), ENT_QUOTES, 'UTF-8') . '</p>';
+    echo '</body></html>';
+    exit;
+}
