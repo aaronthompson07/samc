@@ -158,14 +158,11 @@ function google_exchange_code(string $code, ?string $redirectUri = null): array
     $email = strtolower(trim((string) ($profile['email'] ?? '')));
     $sub = trim((string) ($profile['sub'] ?? ''));
     $verified = $profile['email_verified'] ?? false;
-    if ($email === '' || $sub === '') {
-        throw new RuntimeException('Google did not return a Gmail address.');
+    if ($email === '' || $sub === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('Google did not return a verified email address.');
     }
     if ($verified !== true && $verified !== 'true' && $verified !== 1 && $verified !== '1') {
         throw new RuntimeException('That Google account email is not verified.');
-    }
-    if (!str_ends_with($email, '@gmail.com')) {
-        throw new RuntimeException('Sign in with a gmail.com address.');
     }
 
     return [

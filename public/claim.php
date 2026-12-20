@@ -38,7 +38,7 @@ render_header('Claim roster', 'claim', $user);
   <div class="wrap">
     <p class="eyebrow">Staff portal</p>
     <h1>Claim your roster spot</h1>
-    <p class="lead">You are signed in as <?= h($identity['email']) ?>. Choose the unclaimed roster person that belongs to you. After you claim them, that callsign stays linked to this Gmail.</p>
+    <p class="lead">You are signed in as <?= h($identity['email']) ?>. Choose the unclaimed roster person that belongs to you. After you claim them, that callsign stays linked to this Google account.</p>
   </div>
 </section>
 

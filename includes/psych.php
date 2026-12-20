@@ -77,10 +77,10 @@ function create_psych_patient_from_google(array $identity): array
     $email = normalize_gmail((string) ($identity['email'] ?? ''));
     $sub = trim((string) ($identity['sub'] ?? ''));
     if ($email === '' || $sub === '') {
-        throw new RuntimeException('Sign in with Gmail to open the patient portal.');
+        throw new RuntimeException('Sign in with Google to open the patient portal.');
     }
     if (psych_patient_by_google($sub, $email)) {
-        throw new RuntimeException('That Gmail already has a patient profile.');
+        throw new RuntimeException('That Google account already has a patient profile.');
     }
 
     $created = [];

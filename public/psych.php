@@ -119,7 +119,7 @@ render_header('Psych', 'psych', $user);
       <div class="psych-side">
         <div class="panel">
           <h2>New patients</h2>
-          <p class="muted">Patients sign in with Gmail and create their own psych profile. Unassigned charts appear here until a provider claims them.</p>
+          <p class="muted">Patients sign in with Google and create their own psych profile. Unassigned charts appear here until a provider claims them.</p>
         </div>
 
         <div class="panel">

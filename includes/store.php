@@ -599,10 +599,10 @@ function claim_roster_employee(int $employeeId, array $identity): array
     $email = normalize_gmail((string) ($identity['email'] ?? ''));
     $sub = trim((string) ($identity['sub'] ?? ''));
     if ($email === '' || $sub === '') {
-        throw new RuntimeException('Sign in with Gmail before claiming a roster person.');
+        throw new RuntimeException('Sign in with Google before claiming a roster person.');
     }
     if (employee_by_google($sub, $email)) {
-        throw new RuntimeException('This Gmail is already linked to a roster person.');
+        throw new RuntimeException('This Google account is already linked to a roster person.');
     }
 
     $claimed = [];

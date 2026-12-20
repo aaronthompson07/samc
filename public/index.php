@@ -41,7 +41,7 @@ $googleReady = google_configured();
       <img class="login-logo" src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
       <p class="eyebrow">San Andreas Medical Center</p>
       <h1>Staff portal</h1>
-      <p class="lead">Sign in with your gmail.com account. If you have not claimed a roster person yet, you can view the roster and SOPs, then link yourself.</p>
+      <p class="lead">Sign in with your Google account. If you have not claimed a roster person yet, you can view the roster and SOPs, then link yourself.</p>
       <?php if ($googleReady): ?>
         <a class="btn btn-primary google-btn" href="oauth.php?role=staff">Sign in with Google</a>
       <?php else: ?>
@@ -53,7 +53,7 @@ $googleReady = google_configured();
       <img class="login-logo" src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
       <p class="eyebrow">Patient care</p>
       <h1>Patient portal</h1>
-      <p class="lead">Sign in with your gmail.com account. First-time patients create a psych profile after Google sign-in.</p>
+      <p class="lead">Sign in with your Google account. First-time patients create a psych profile after Google sign-in.</p>
       <?php if ($googleReady): ?>
         <a class="btn btn-pink google-btn" href="oauth.php?role=patient">Sign in with Google</a>
       <?php else: ?>

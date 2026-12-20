@@ -143,7 +143,7 @@ function complete_staff_google_login(array $identity): void
     $employee = employee_by_google((string) $identity['sub'], (string) $identity['email']);
     if ($employee !== null) {
         if (empty($employee['active'])) {
-            throw new RuntimeException('That Gmail is linked to a roster person who is no longer active.');
+            throw new RuntimeException('That Google account is linked to a roster person who is no longer active.');
         }
         $_SESSION['employee_id'] = (int) $employee['id'];
         return;
