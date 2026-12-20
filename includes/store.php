@@ -463,6 +463,7 @@ function store_ensure(): void
         });
 
     migrate_stored_times_to_eastern();
+    bonus_scales_ensure();
 }
 
 function seed_employees(): array
@@ -3105,4 +3106,202 @@ function migrate_stored_times_to_eastern(): void
         }
         throw $exception;
     }
+}
+
+function default_bonus_scales(): array
+{
+    return [
+        ['min_hours' => 0, 'max_hours' => 19, 'amount' => 0],
+        ['min_hours' => 20, 'max_hours' => 24, 'amount' => 50000],
+        ['min_hours' => 25, 'max_hours' => 39, 'amount' => 100000],
+        ['min_hours' => 40, 'max_hours' => 49, 'amount' => 150000],
+        ['min_hours' => 50, 'max_hours' => 59, 'amount' => 175000],
+        ['min_hours' => 60, 'max_hours' => 119, 'amount' => 200000],
+        ['min_hours' => 120, 'max_hours' => null, 'amount' => 250000],
+    ];
+}
+
+function bonus_scales_ensure(): void
+{
+    $count = (int) db()->query('SELECT COUNT(*) FROM bonus_scales')->fetchColumn();
+    if ($count > 0) {
+        return;
+    }
+
+    $insert = db()->prepare('INSERT INTO bonus_scales (min_hours, max_hours, amount) VALUES (?, ?, ?)');
+    foreach (default_bonus_scales() as $scale) {
+        $insert->execute([
+            $scale['min_hours'],
+            $scale['max_hours'],
+            $scale['amount'],
+        ]);
+    }
+}
+
+function bonus_scales_all(): array
+{
+    bonus_scales_ensure();
+    $rows = [];
+    foreach (db()->query('SELECT id, min_hours, max_hours, amount FROM bonus_scales ORDER BY min_hours ASC, id ASC') as $row) {
+        $rows[] = [
+            'id' => (int) $row['id'],
+            'min_hours' => (float) $row['min_hours'],
+            'max_hours' => $row['max_hours'] === null ? null : (float) $row['max_hours'],
+            'amount' => (int) $row['amount'],
+        ];
+    }
+    return $rows;
+}
+
+function parse_bonus_hours(string $value, bool $allowEmpty = false): ?float
+{
+    $value = trim($value);
+    if ($value === '') {
+        if ($allowEmpty) {
+            return null;
+        }
+        throw new RuntimeException('Enter the hour range for this bonus scale.');
+    }
+    if (!is_numeric($value)) {
+        throw new RuntimeException('Bonus hours must be a number.');
+    }
+    $hours = round((float) $value, 2);
+    if ($hours < 0) {
+        throw new RuntimeException('Bonus hours cannot be negative.');
+    }
+    return $hours;
+}
+
+function parse_bonus_amount(string $value): int
+{
+    $value = trim(str_replace([',', '$', ' '], '', $value));
+    if ($value === '' || !is_numeric($value)) {
+        throw new RuntimeException('Enter a bonus amount.');
+    }
+    $amount = (int) round((float) $value);
+    if ($amount < 0) {
+        throw new RuntimeException('Bonus amount cannot be negative.');
+    }
+    return $amount;
+}
+
+function bonus_scale_label(array $scale): string
+{
+    $min = rtrim(rtrim(number_format((float) $scale['min_hours'], 2, '.', ''), '0'), '.');
+    if ($scale['max_hours'] === null) {
+        return $min . '+ hours';
+    }
+    $max = rtrim(rtrim(number_format((float) $scale['max_hours'], 2, '.', ''), '0'), '.');
+    return $min . '-' . $max . ' hours';
+}
+
+function format_bonus_amount(int $amount): string
+{
+    return '$' . number_format($amount);
+}
+
+function bonus_for_hours(float $hours, ?array $scales = null): int
+{
+    $scales ??= bonus_scales_all();
+    $amount = 0;
+    foreach ($scales as $scale) {
+        if ($hours + 0.00001 >= (float) $scale['min_hours']) {
+            $amount = (int) $scale['amount'];
+        }
+    }
+    return $amount;
+}
+
+function bonus_scale_by_id(int $id): ?array
+{
+    foreach (bonus_scales_all() as $scale) {
+        if ((int) $scale['id'] === $id) {
+            return $scale;
+        }
+    }
+    return null;
+}
+
+function assert_bonus_scale_available(float $minHours, ?float $maxHours, int $ignoreId = 0): void
+{
+    if ($maxHours !== null && $maxHours < $minHours) {
+        throw new RuntimeException('The ending hours must be the same as or higher than the starting hours.');
+    }
+
+    foreach (bonus_scales_all() as $scale) {
+        if ((int) $scale['id'] === $ignoreId) {
+            continue;
+        }
+        if (abs((float) $scale['min_hours'] - $minHours) < 0.001) {
+            throw new RuntimeException('Another bonus scale already starts at those hours.');
+        }
+        $otherMin = (float) $scale['min_hours'];
+        $otherMax = $scale['max_hours'];
+        $thisEnds = $maxHours ?? INF;
+        $otherEnds = $otherMax ?? INF;
+        if ($minHours <= $otherEnds && $otherMin <= $thisEnds) {
+            throw new RuntimeException('That hour range overlaps ' . bonus_scale_label($scale) . '.');
+        }
+    }
+}
+
+function add_bonus_scale(string $minHours, string $maxHours, string $amount): array
+{
+    $min = parse_bonus_hours($minHours);
+    $max = parse_bonus_hours($maxHours, true);
+    $bonus = parse_bonus_amount($amount);
+    assert_bonus_scale_available((float) $min, $max);
+
+    $stmt = db()->prepare('INSERT INTO bonus_scales (min_hours, max_hours, amount) VALUES (?, ?, ?)');
+    $stmt->execute([$min, $max, $bonus]);
+    return bonus_scale_by_id((int) db()->lastInsertId()) ?? [
+        'id' => (int) db()->lastInsertId(),
+        'min_hours' => (float) $min,
+        'max_hours' => $max,
+        'amount' => $bonus,
+    ];
+}
+
+function update_bonus_scale(int $id, string $minHours, string $maxHours, string $amount): array
+{
+    if (bonus_scale_by_id($id) === null) {
+        throw new RuntimeException('That bonus scale could not be found.');
+    }
+    $min = parse_bonus_hours($minHours);
+    $max = parse_bonus_hours($maxHours, true);
+    $bonus = parse_bonus_amount($amount);
+    assert_bonus_scale_available((float) $min, $max, $id);
+
+    $stmt = db()->prepare('UPDATE bonus_scales SET min_hours = ?, max_hours = ?, amount = ? WHERE id = ?');
+    $stmt->execute([$min, $max, $bonus, $id]);
+    return bonus_scale_by_id($id) ?? [
+        'id' => $id,
+        'min_hours' => (float) $min,
+        'max_hours' => $max,
+        'amount' => $bonus,
+    ];
+}
+
+function delete_bonus_scale(int $id): void
+{
+    if (bonus_scale_by_id($id) === null) {
+        throw new RuntimeException('That bonus scale could not be found.');
+    }
+    if (count(bonus_scales_all()) < 2) {
+        throw new RuntimeException('Keep at least one bonus scale.');
+    }
+    $stmt = db()->prepare('DELETE FROM bonus_scales WHERE id = ?');
+    $stmt->execute([$id]);
+}
+
+function month_bonus_report(string $monthKey): array
+{
+    $scales = bonus_scales_all();
+    $rows = month_hours_report($monthKey);
+    foreach ($rows as &$row) {
+        $row['bonus'] = bonus_for_hours((float) $row['hours'], $scales);
+    }
+    unset($row);
+    usort($rows, static fn(array $a, array $b): int => strnatcasecmp((string) $a['callsign'], (string) $b['callsign']));
+    return $rows;
 }

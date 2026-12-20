@@ -288,6 +288,15 @@ function db_install(): void
             INDEX (provider_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS bonus_scales (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            min_hours DECIMAL(8,2) NOT NULL,
+            max_hours DECIMAL(8,2) NULL,
+            amount INT NOT NULL,
+            INDEX (min_hours)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
 
     db_add_column('employees', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
     db_add_column('employees', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');
