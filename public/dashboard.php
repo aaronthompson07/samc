@@ -23,7 +23,6 @@ render_header('Home', 'dashboard', $user);
   <div class="wrap">
     <p class="eyebrow">Staff home</p>
     <h1>Welcome back, <?= h(explode(' ', $user['name'])[0]) ?></h1>
-    <p class="lead">Internal tools for Central Hospital staff. Use the menu on the left to open a section.</p>
   </div>
 </section>
 
