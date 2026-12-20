@@ -264,6 +264,16 @@ function db_install(): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS carousel_photos (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            filename VARCHAR(80) NOT NULL,
+            original_name VARCHAR(190) NOT NULL DEFAULT "",
+            uploaded_by INT UNSIGNED NOT NULL DEFAULT 0,
+            created_at VARCHAR(32) NOT NULL,
+            UNIQUE KEY filename (filename)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
         'CREATE TABLE IF NOT EXISTS psych_appointments (
             id VARCHAR(40) NOT NULL PRIMARY KEY,
             patient_id INT UNSIGNED NOT NULL,

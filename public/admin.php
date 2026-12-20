@@ -12,11 +12,11 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'sops', 'ai'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
-if (in_array($section, ['meetings', 'sops', 'ai'], true) && !$isHighCommand && !employee_is_medical_board($user)) {
+if (in_array($section, ['meetings', 'carousel', 'sops', 'ai'], true) && !$isHighCommand && !employee_is_medical_board($user)) {
     $section = 'tasks';
 }
 $sopId = (string) ($_GET['id'] ?? '');
@@ -269,6 +269,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $sopId = '';
             }
             $section = 'sops';
+        } elseif ($action === 'upload_carousel' || $action === 'delete_carousel') {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can change carousel photos.');
+            }
+            if ($action === 'upload_carousel') {
+                $saved = save_carousel_photos($_FILES['photos'] ?? [], (int) $user['id']);
+                $flash = $saved === 1 ? 'Carousel photo uploaded.' : $saved . ' carousel photos uploaded.';
+            } else {
+                delete_carousel_photo((int) ($_POST['photo_id'] ?? 0));
+                $flash = 'Carousel photo deleted.';
+            }
+            $section = 'carousel';
         } elseif ($action === 'add_meeting_note' || $action === 'edit_meeting_note' || $action === 'delete_meeting_note') {
             if (!$isHighCommand) {
                 throw new RuntimeException('Only High Command can change meeting notes.');
@@ -313,6 +325,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: admin.php?section=meetings' . $meetingQuery);
             exit;
         }
+        if ($error === '' && $section === 'carousel' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            header('Location: admin.php?section=carousel');
+            exit;
+        }
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();
         if (in_array($action, ['add_sop', 'edit_sop', 'delete_sop'], true) && $isHighCommand) {
@@ -328,6 +345,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $meetingId = (int) ($_POST['meeting_id'] ?? 0);
                 $editingMeeting = meeting_note_by_id($meetingId);
             }
+        }
+        if (in_array($action, ['upload_carousel', 'delete_carousel'], true) && $isHighCommand) {
+            $section = 'carousel';
         }
         if (in_array($action, ['approve_claim', 'deny_claim'], true)) {
             $section = 'approvals';
@@ -410,6 +430,7 @@ $removedEmployees = array_values(array_filter(
 ));
 usort($removedEmployees, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
 $meetingNotes = meeting_notes_all();
+$carouselPhotos = carousel_photos_all();
 $meetingDraft = [
     'month_key' => (string) ($editingMeeting['month_key'] ?? current_month_key()),
     'title' => (string) ($editingMeeting['title'] ?? ''),
@@ -435,7 +456,7 @@ render_header('Admin', 'admin', $user, $section);
   <div class="wrap">
     <p class="eyebrow"><?= $canEdit ? 'Command admin' : 'Medical Board' ?></p>
     <h1><?= $canEdit ? 'High Command tools' : 'Medical Board view' ?></h1>
-    <p class="lead"><?= $canEdit ? 'Edit track tasks, run the monthly hours report, manage certifications, and update the roster or callsigns. High Command can also post meeting notes, edit the SOP book, and save the Gemini key.' : 'Medical Board can view every admin section. Nothing on this page can be changed from a Medical Board account.' ?></p>
+    <p class="lead"><?= $canEdit ? 'Edit track tasks, run the monthly hours report, manage certifications, and update the roster or callsigns. High Command can also post meeting notes, manage carousel photos, edit the SOP book, and save the Gemini key.' : 'Medical Board can view every admin section. Nothing on this page can be changed from a Medical Board account.' ?></p>
   </div>
 </section>
 
@@ -715,6 +736,49 @@ render_header('Admin', 'admin', $user, $section);
                     <button class="btn btn-secondary" type="submit">Delete</button>
                   </form>
                 </div>
+              <?php endif; ?>
+            </article>
+          <?php endforeach; ?>
+        <?php endif; ?>
+      </div>
+    <?php elseif ($section === 'carousel'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">High Command</p>
+          <h2>Dashboard carousel</h2>
+        </div>
+        <p><?= count($carouselPhotos) ?> photo<?= count($carouselPhotos) === 1 ? '' : 's' ?></p>
+      </div>
+      <?php if ($canEdit): ?>
+        <form class="panel form admin-add" method="post" enctype="multipart/form-data">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="upload_carousel">
+          <h2>Upload photos</h2>
+          <p class="muted">Photos appear on the staff dashboard and rotate automatically. Use PNG, JPG, GIF, or WEBP files up to 2 MB each.</p>
+          <label>Photos
+            <input type="file" name="photos[]" accept="image/png,image/jpeg,image/gif,image/webp" multiple required>
+          </label>
+          <button class="btn btn-primary" type="submit">Upload photos</button>
+        </form>
+      <?php else: ?>
+        <p class="muted">Medical Board can view carousel photos. High Command uploads and deletes them.</p>
+      <?php endif; ?>
+
+      <div class="carousel-admin-grid">
+        <?php if (!$carouselPhotos): ?>
+          <p class="empty-note">No carousel photos have been uploaded yet.</p>
+        <?php else: ?>
+          <?php foreach ($carouselPhotos as $photo): ?>
+            <article class="panel carousel-admin-card">
+              <img src="<?= h($photo['url']) ?>" alt="<?= h($photo['original_name'] !== '' ? $photo['original_name'] : 'Carousel photo') ?>">
+              <p class="muted"><?= h($photo['original_name'] !== '' ? $photo['original_name'] : $photo['filename']) ?></p>
+              <?php if ($canEdit): ?>
+                <form method="post" onsubmit="return confirm('Delete this carousel photo?');">
+                  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                  <input type="hidden" name="action" value="delete_carousel">
+                  <input type="hidden" name="photo_id" value="<?= h((string) $photo['id']) ?>">
+                  <button class="btn btn-secondary" type="submit">Delete photo</button>
+                </form>
               <?php endif; ?>
             </article>
           <?php endforeach; ?>

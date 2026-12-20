@@ -807,13 +807,85 @@ textarea { min-height: 110px; resize: vertical; }
 .eom-winner h2 { margin: 4px 0 8px; }
 .meeting-body { margin-top: 12px; color: var(--ice); line-height: 1.6; }
 .eom-banner {
-  margin-top: 22px;
+  margin-top: 0;
   padding: 22px 24px;
   border-radius: var(--radius);
   border: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(0, 32, 80, 0.72), rgba(0, 16, 56, 0.72));
 }
 .eom-banner h2 { margin: 6px 0 8px; }
+.home-carousel { margin-top: 22px; }
+.home-carousel-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: rgba(0, 16, 56, 0.72);
+  min-height: 280px;
+}
+.home-carousel-slide {
+  margin: 0;
+  display: none;
+}
+.home-carousel-slide.is-active { display: block; }
+.home-carousel-slide img {
+  width: 100%;
+  height: min(52vh, 460px);
+  object-fit: cover;
+}
+.home-carousel-empty {
+  padding: 48px 24px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: rgba(0, 16, 56, 0.72);
+  text-align: center;
+}
+.home-carousel-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(0, 6, 26, 0.72);
+  color: var(--ice);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.home-carousel-nav.prev { left: 12px; }
+.home-carousel-nav.next { right: 12px; }
+.home-carousel-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.home-carousel-dot {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(155, 180, 212, 0.45);
+  cursor: pointer;
+}
+.home-carousel-dot.is-active { background: var(--cyan); }
+.carousel-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+.carousel-admin-card img {
+  width: 100%;
+  height: 160px;
+  object-fit: cover;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+.carousel-admin-card p { margin: 0 0 12px; }
 .search-bar select { max-width: 280px; }
 
 .roster-stack { display: grid; gap: 36px; }
@@ -1242,6 +1314,7 @@ textarea { min-height: 110px; resize: vertical; }
     grid-template-columns: 1fr;
   }
   .cert-board-row { grid-template-columns: 1fr; }
+  .home-carousel-slide img { height: min(42vh, 320px); }
   .cert-toggle-row { justify-content: flex-start; }
   .calendar-grid { gap: 4px; }
   .calendar-cell { height: 52px; min-height: 52px; padding: 6px; }

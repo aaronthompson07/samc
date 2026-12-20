@@ -6,11 +6,9 @@ $user = require_login();
 $flash = '';
 $error = '';
 $monthKey = current_month_key();
-$previousMonth = previous_month_key($monthKey);
 $canVote = employee_can_vote_eom($user);
 $existingVote = $canVote ? eom_vote_for_voter((int) $user['id'], $monthKey) : null;
 $candidates = $canVote ? eom_candidates_for_voter((int) $user['id']) : [];
-$previousWinners = eom_results_for_month($previousMonth);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
@@ -32,7 +30,7 @@ render_header('Employee of the Month', 'vote', $user);
   <div class="wrap">
     <p class="eyebrow">Staff vote</p>
     <h1>Employee of the Month</h1>
-    <p class="lead">Vote once each month for a fellow SAMC staff member. You cannot vote for yourself. The previous month’s winner is posted here.</p>
+    <p class="lead">Vote once each month for a fellow SAMC staff member. You cannot vote for yourself.</p>
   </div>
 </section>
 
@@ -41,32 +39,11 @@ render_header('Employee of the Month', 'vote', $user);
     <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
     <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
 
-    <div class="panel eom-winner">
-      <p class="eyebrow"><?= h(format_month_label($previousMonth)) ?></p>
-      <h2>Previous month winner</h2>
-      <?php if (!$previousWinners): ?>
-        <p class="empty-note">No Employee of the Month votes were recorded for <?= h(format_month_label($previousMonth)) ?>.</p>
-      <?php else: ?>
-        <?php foreach ($previousWinners as $winner): ?>
-          <article class="staff-card">
-            <div class="staff-top">
-              <strong><?= h((string) $winner['name']) ?></strong>
-              <span class="duty-pill on"><?= h((string) ($winner['callsign'] !== '' ? $winner['callsign'] : 'Former staff')) ?></span>
-            </div>
-            <p><?= h((string) $winner['votes']) ?> vote<?= (int) $winner['votes'] === 1 ? '' : 's' ?></p>
-          </article>
-        <?php endforeach; ?>
-        <?php if (count($previousWinners) > 1): ?>
-          <p class="muted">These staff members tied for the most votes.</p>
-        <?php endif; ?>
-      <?php endif; ?>
-    </div>
-
     <div class="panel">
       <p class="eyebrow"><?= h(format_month_label($monthKey)) ?></p>
       <h2>Cast your vote</h2>
       <?php if (!$canVote): ?>
-        <p class="muted">Medical Board can view Employee of the Month results. Voting is for SAMC staff.</p>
+        <p class="muted">Medical Board can view this page. Voting is for SAMC staff.</p>
       <?php elseif ($existingVote): ?>
         <p class="form-status">You already voted this month<?= $votedFor ? ' for ' . h($votedFor['name']) . ' · ' . h(employee_identifier($votedFor)) : '' ?>.</p>
       <?php elseif (!$candidates): ?>

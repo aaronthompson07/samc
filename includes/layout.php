@@ -59,6 +59,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="admin.php?section=notes" <?= $adminSection === 'notes' ? 'aria-current="page"' : '' ?>>Employee notes</a>
           <?php if ($showAdminExtras): ?>
             <a href="admin.php?section=meetings" <?= $adminSection === 'meetings' ? 'aria-current="page"' : '' ?>>Meeting notes</a>
+            <a href="admin.php?section=carousel" <?= $adminSection === 'carousel' ? 'aria-current="page"' : '' ?>>Carousel</a>
             <a href="admin.php?section=sops" <?= $adminSection === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
             <a href="admin.php?section=ai" <?= $adminSection === 'ai' ? 'aria-current="page"' : '' ?>>Reports AI</a>
           <?php endif; ?>

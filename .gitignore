@@ -7,3 +7,5 @@ storage/psych.json
 storage/fto.json
 storage/calendar.json
 storage/sops.json
+storage/carousel/*
+!storage/carousel/.htaccess

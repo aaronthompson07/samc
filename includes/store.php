@@ -300,6 +300,10 @@ function store_ensure(): void
     if (!is_dir($sopMedia)) {
         mkdir($sopMedia, 0775, true);
     }
+    $carouselMedia = STORAGE_PATH . DIRECTORY_SEPARATOR . 'carousel';
+    if (!is_dir($carouselMedia)) {
+        mkdir($carouselMedia, 0775, true);
+    }
 
     db_install();
 
@@ -2716,4 +2720,182 @@ function delete_eom_votes_for_employee(int $employeeId): void
 {
     $stmt = db()->prepare('DELETE FROM eom_votes WHERE voter_id = ? OR candidate_id = ?');
     $stmt->execute([$employeeId, $employeeId]);
+}
+
+function carousel_media_dir(): string
+{
+    return STORAGE_PATH . DIRECTORY_SEPARATOR . 'carousel';
+}
+
+function carousel_media_filename(string $file): string
+{
+    $file = basename(str_replace('\\', '/', $file));
+    if (!preg_match('/^[A-Za-z0-9._-]+$/', $file)) {
+        return '';
+    }
+    return $file;
+}
+
+function carousel_media_path(string $file): ?string
+{
+    $file = carousel_media_filename($file);
+    if ($file === '') {
+        return null;
+    }
+    $path = carousel_media_dir() . DIRECTORY_SEPARATOR . $file;
+    return is_file($path) ? $path : null;
+}
+
+function carousel_media_url(string $file): string
+{
+    $file = carousel_media_filename($file);
+    return $file === '' ? '' : 'carousel-media.php?f=' . rawurlencode($file);
+}
+
+function carousel_photos_all(): array
+{
+    $rows = db()->query('SELECT * FROM carousel_photos ORDER BY id ASC')->fetchAll();
+    $photos = [];
+    foreach ($rows as $row) {
+        $filename = carousel_media_filename((string) ($row['filename'] ?? ''));
+        if ($filename === '' || carousel_media_path($filename) === null) {
+            continue;
+        }
+        $photos[] = [
+            'id' => (int) $row['id'],
+            'filename' => $filename,
+            'original_name' => (string) ($row['original_name'] ?? ''),
+            'uploaded_by' => (int) ($row['uploaded_by'] ?? 0),
+            'created_at' => (string) ($row['created_at'] ?? ''),
+            'url' => carousel_media_url($filename),
+        ];
+    }
+    return $photos;
+}
+
+function carousel_photo_by_id(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM carousel_photos WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return null;
+    }
+    $filename = carousel_media_filename((string) ($row['filename'] ?? ''));
+    return [
+        'id' => (int) $row['id'],
+        'filename' => $filename,
+        'original_name' => (string) ($row['original_name'] ?? ''),
+        'uploaded_by' => (int) ($row['uploaded_by'] ?? 0),
+        'created_at' => (string) ($row['created_at'] ?? ''),
+        'url' => carousel_media_url($filename),
+    ];
+}
+
+function save_carousel_photo(array $file, int $uploadedBy): array
+{
+    $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+    if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
+        throw new RuntimeException('That image is larger than the 2 MB upload limit.');
+    }
+    if ($error === UPLOAD_ERR_NO_FILE) {
+        throw new RuntimeException('Choose a photo to upload.');
+    }
+    if ($error !== UPLOAD_ERR_OK) {
+        throw new RuntimeException('The image could not be uploaded.');
+    }
+
+    $tmp = (string) ($file['tmp_name'] ?? '');
+    if ($tmp === '' || !is_uploaded_file($tmp)) {
+        throw new RuntimeException('The image could not be uploaded.');
+    }
+
+    $info = @getimagesize($tmp);
+    if ($info === false) {
+        throw new RuntimeException('Upload a PNG, JPG, GIF, or WEBP image.');
+    }
+
+    $mime = (string) ($info['mime'] ?? '');
+    $extensions = [
+        'image/png' => 'png',
+        'image/jpeg' => 'jpg',
+        'image/gif' => 'gif',
+        'image/webp' => 'webp',
+    ];
+    if (!isset($extensions[$mime])) {
+        throw new RuntimeException('Upload a PNG, JPG, GIF, or WEBP image.');
+    }
+
+    $dir = carousel_media_dir();
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+        throw new RuntimeException('The carousel photo folder could not be created.');
+    }
+
+    $name = 'carousel-' . bin2hex(random_bytes(8)) . '.' . $extensions[$mime];
+    $dest = $dir . DIRECTORY_SEPARATOR . $name;
+    if (!move_uploaded_file($tmp, $dest)) {
+        throw new RuntimeException('The image could not be saved.');
+    }
+
+    $original = trim((string) ($file['name'] ?? ''));
+    if ($original === '') {
+        $original = $name;
+    }
+    $createdAt = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+    $stmt = db()->prepare(
+        'INSERT INTO carousel_photos (filename, original_name, uploaded_by, created_at) VALUES (?, ?, ?, ?)'
+    );
+    $stmt->execute([$name, $original, $uploadedBy, $createdAt]);
+
+    return carousel_photo_by_id((int) db()->lastInsertId()) ?? [
+        'id' => (int) db()->lastInsertId(),
+        'filename' => $name,
+        'original_name' => $original,
+        'uploaded_by' => $uploadedBy,
+        'created_at' => $createdAt,
+        'url' => carousel_media_url($name),
+    ];
+}
+
+function save_carousel_photos(array $files, int $uploadedBy): int
+{
+    $names = $files['name'] ?? null;
+    if (!is_array($names)) {
+        save_carousel_photo($files, $uploadedBy);
+        return 1;
+    }
+
+    $saved = 0;
+    foreach (array_keys($names) as $index) {
+        $error = (int) ($files['error'][$index] ?? UPLOAD_ERR_NO_FILE);
+        if ($error === UPLOAD_ERR_NO_FILE) {
+            continue;
+        }
+        save_carousel_photo([
+            'name' => $files['name'][$index] ?? '',
+            'type' => $files['type'][$index] ?? '',
+            'tmp_name' => $files['tmp_name'][$index] ?? '',
+            'error' => $error,
+            'size' => $files['size'][$index] ?? 0,
+        ], $uploadedBy);
+        $saved++;
+    }
+    if ($saved === 0) {
+        throw new RuntimeException('Choose a photo to upload.');
+    }
+    return $saved;
+}
+
+function delete_carousel_photo(int $id): void
+{
+    $photo = carousel_photo_by_id($id);
+    if ($photo === null) {
+        throw new RuntimeException('That carousel photo was not found.');
+    }
+    $stmt = db()->prepare('DELETE FROM carousel_photos WHERE id = ?');
+    $stmt->execute([$id]);
+    $path = carousel_media_path((string) $photo['filename']);
+    if ($path !== null) {
+        unlink($path);
+    }
 }
