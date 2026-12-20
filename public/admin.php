@@ -12,7 +12,7 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
@@ -151,6 +151,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             save_bonus_min_hours((string) ($_POST['min_hours'] ?? ''));
             $_SESSION['admin_flash'] = 'Minimum hours for a bonus updated.';
             header('Location: admin.php?section=bonus-scales');
+            exit;
+        } elseif ($action === 'save_commission_percent') {
+            $section = 'commission-setup';
+            save_commission_percent((string) ($_POST['percent'] ?? ''));
+            $_SESSION['admin_flash'] = 'Commission percent updated.';
+            header('Location: admin.php?section=commission-setup');
+            exit;
+        } elseif ($action === 'add_commission_item' || $action === 'edit_commission_item' || $action === 'delete_commission_item') {
+            $section = 'commission-setup';
+            if ($action === 'add_commission_item') {
+                add_commission_item(
+                    (string) ($_POST['name'] ?? ''),
+                    (string) ($_POST['price'] ?? ''),
+                    !empty($_POST['earns_commission'])
+                );
+                $flash = 'Commission item added.';
+            } elseif ($action === 'edit_commission_item') {
+                update_commission_item(
+                    (int) ($_POST['item_id'] ?? 0),
+                    (string) ($_POST['name'] ?? ''),
+                    (string) ($_POST['price'] ?? ''),
+                    !empty($_POST['earns_commission'])
+                );
+                $flash = 'Commission item updated.';
+            } else {
+                delete_commission_item((int) ($_POST['item_id'] ?? 0));
+                $flash = 'Commission item removed.';
+            }
+            $_SESSION['admin_flash'] = $flash;
+            header('Location: admin.php?section=commission-setup');
             exit;
         } elseif ($action === 'edit_punch') {
             $section = 'hours';
@@ -423,6 +453,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (in_array($action, ['add_bonus_scale', 'edit_bonus_scale', 'delete_bonus_scale', 'save_eom_bonus', 'save_bonus_min_hours'], true)) {
             $section = 'bonus-scales';
         }
+        if (in_array($action, ['save_commission_percent', 'add_commission_item', 'edit_commission_item', 'delete_commission_item'], true)) {
+            $section = 'commission-setup';
+        }
         if ($action === 'edit_punch') {
             $section = 'hours';
             $postedYear = (int) ($_POST['year'] ?? $year);
@@ -482,6 +515,15 @@ $bonusReportHours = array_sum(array_column($bonusReport, 'hours'));
 $bonusReportPtHours = array_sum(array_column($bonusReport, 'pt_hours'));
 $eomBonusAmount = eom_bonus_amount();
 $bonusMinHours = bonus_min_hours();
+$commissionPercent = commission_percent();
+$commissionItems = commission_items_all();
+$commissionSubmissions = commission_submissions_all();
+$commissionSubmissionId = (int) ($_GET['id'] ?? 0);
+$commissionSubmission = $commissionSubmissionId > 0 ? commission_submission_by_id($commissionSubmissionId) : null;
+$commissionEarnedTotal = 0;
+foreach ($commissionSubmissions as $commissionSubmissionRow) {
+    $commissionEarnedTotal += (int) $commissionSubmissionRow['earned_cents'];
+}
 $eomWinners = eom_results_for_month($monthKey);
 $hoursByGroup = [];
 foreach ($groups as $groupKey => $groupLabel) {
@@ -1053,6 +1095,211 @@ render_header('Admin', 'admin', $user, $section);
           </section>
         <?php endforeach; ?>
       </div>
+
+    <?php elseif ($section === 'commission-setup'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Commission setup</p>
+          <h2>Rates and items</h2>
+        </div>
+      </div>
+      <p class="muted">Staff earn this percent of commissionable receipt sales after the receipt discount. Items marked as not earning commission still appear on receipts, but they do not add to the payout.</p>
+      <section class="panel form bonus-scale-add">
+        <h2>Commission percent</h2>
+        <p class="muted">The current default is 25%.</p>
+        <?php if ($canEdit): ?>
+          <form method="post" class="form">
+            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="save_commission_percent">
+            <label>Commission percent
+              <input type="number" name="percent" min="0" max="100" step="0.01" required value="<?= h(rtrim(rtrim(number_format($commissionPercent, 2, '.', ''), '0'), '.')) ?>">
+            </label>
+            <button class="btn btn-primary" type="submit">Save commission percent</button>
+          </form>
+        <?php else: ?>
+          <p class="hours-cell"><?= h(format_commission_percent($commissionPercent)) ?></p>
+        <?php endif; ?>
+      </section>
+      <section class="admin-roster-group">
+        <div class="section-head">
+          <div>
+            <h2 class="eyebrow">Commission items</h2>
+          </div>
+        </div>
+        <?php if ($canEdit): ?>
+          <?php foreach ($commissionItems as $item): ?>
+            <?php if (empty($item['active'])) { continue; } ?>
+            <form method="post" id="commission-item-<?= h((string) $item['id']) ?>" hidden>
+              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+              <input type="hidden" name="action" value="edit_commission_item">
+              <input type="hidden" name="item_id" value="<?= h((string) $item['id']) ?>">
+            </form>
+          <?php endforeach; ?>
+        <?php endif; ?>
+        <div class="table-wrap">
+          <table class="punch-table commission-admin-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Price</th>
+                <th>Earns commission</th>
+                <?php if ($canEdit): ?><th>Action</th><?php endif; ?>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($commissionItems as $item): ?>
+                <?php if (empty($item['active'])) { continue; } ?>
+                <tr>
+                  <?php if ($canEdit): ?>
+                    <td>
+                      <input form="commission-item-<?= h((string) $item['id']) ?>" type="text" name="name" required value="<?= h($item['name']) ?>" aria-label="Name for <?= h($item['name']) ?>">
+                    </td>
+                    <td>
+                      <input form="commission-item-<?= h((string) $item['id']) ?>" type="text" name="price" required value="<?= h(number_format(((int) $item['price_cents']) / 100, 2, '.', '')) ?>" aria-label="Price for <?= h($item['name']) ?>">
+                    </td>
+                    <td>
+                      <label class="commission-check">
+                        <input form="commission-item-<?= h((string) $item['id']) ?>" type="checkbox" name="earns_commission" value="1" <?= !empty($item['earns_commission']) ? 'checked' : '' ?>>
+                        Earns commission
+                      </label>
+                    </td>
+                    <td>
+                      <button class="btn btn-secondary edit-toggle" form="commission-item-<?= h((string) $item['id']) ?>" type="submit">Save</button>
+                      <form method="post" class="bonus-scale-delete">
+                        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                        <input type="hidden" name="action" value="delete_commission_item">
+                        <input type="hidden" name="item_id" value="<?= h((string) $item['id']) ?>">
+                        <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
+                      </form>
+                    </td>
+                  <?php else: ?>
+                    <td><?= h($item['name']) ?></td>
+                    <td class="hours-cell"><?= h(format_commission_money((int) $item['price_cents'])) ?></td>
+                    <td><?= !empty($item['earns_commission']) ? 'Yes' : 'No' ?></td>
+                  <?php endif; ?>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+        <?php if ($canEdit): ?>
+          <form class="panel form bonus-scale-add" method="post">
+            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="add_commission_item">
+            <h2>Add an item</h2>
+            <div class="form-row">
+              <label>Item name
+                <input type="text" name="name" required>
+              </label>
+              <label>Price
+                <input type="text" name="price" required placeholder="500">
+              </label>
+            </div>
+            <label class="commission-check">
+              <input type="checkbox" name="earns_commission" value="1" checked>
+              Earns commission
+            </label>
+            <button class="btn btn-primary" type="submit">Add item</button>
+          </form>
+        <?php endif; ?>
+      </section>
+
+    <?php elseif ($section === 'commissions'): ?>
+      <?php if ($commissionSubmission): ?>
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Commissions</p>
+            <h2><?= h($commissionSubmission['employee_name']) ?><?= $commissionSubmission['callsign'] !== '' ? ' · ' . h($commissionSubmission['callsign']) : '' ?></h2>
+            <p class="muted">Submitted <?= h(format_stamp($commissionSubmission['submitted_at'])) ?></p>
+          </div>
+          <a class="btn btn-secondary" href="admin.php?section=commissions">Back to commissions</a>
+        </div>
+        <div class="stat-row compact four">
+          <div class="stat"><strong><?= h((string) $commissionSubmission['receipt_count']) ?></strong><span>Receipts</span></div>
+          <div class="stat"><strong><?= h(format_commission_money((int) $commissionSubmission['sales_cents'])) ?></strong><span>Sales after discount</span></div>
+          <div class="stat"><strong><?= h(format_commission_percent((float) $commissionSubmission['commission_percent'])) ?></strong><span>Commission rate</span></div>
+          <div class="stat"><strong><?= h(format_commission_money((int) $commissionSubmission['earned_cents'])) ?></strong><span>Commission earned</span></div>
+        </div>
+        <?php foreach ($commissionSubmission['receipts'] as $receipt): ?>
+          <section class="panel commission-receipt">
+            <div class="section-head">
+              <div>
+                <h2><?= h($receipt['receipt_id']) ?></h2>
+                <p class="muted">Discount <?= h(format_commission_percent((float) $receipt['discount_percent'])) ?></p>
+              </div>
+              <p class="hours-cell"><?= h(format_commission_money((int) $receipt['earned_cents'])) ?></p>
+            </div>
+            <div class="table-wrap">
+              <table class="punch-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Qty</th>
+                    <th>Price</th>
+                    <th>Line total</th>
+                    <th>Commission</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <?php foreach ($receipt['items'] as $line): ?>
+                    <tr>
+                      <td><?= h($line['item_name']) ?></td>
+                      <td><?= h((string) $line['quantity']) ?></td>
+                      <td class="hours-cell"><?= h(format_commission_money((int) $line['unit_price_cents'])) ?></td>
+                      <td class="hours-cell"><?= h(format_commission_money((int) $line['line_cents'])) ?></td>
+                      <td><?= !empty($line['earns_commission']) ? 'Yes' : 'No' ?></td>
+                    </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+            <p class="muted">Sales after discount <?= h(format_commission_money((int) $receipt['sales_cents'])) ?> · Commissionable <?= h(format_commission_money((int) $receipt['commissionable_cents'])) ?></p>
+          </section>
+        <?php endforeach; ?>
+      <?php else: ?>
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Commissions</p>
+            <h2>Submitted commissions</h2>
+          </div>
+        </div>
+        <p class="muted">Open a commission record to see every receipt, item, quantity, discount, and payout input.</p>
+        <div class="stat-row compact three">
+          <div class="stat"><strong><?= h((string) count($commissionSubmissions)) ?></strong><span>Submissions</span></div>
+          <div class="stat"><strong><?= h(format_commission_money($commissionEarnedTotal)) ?></strong><span>Commission earned</span></div>
+          <div class="stat"><strong><?= h(format_commission_percent($commissionPercent)) ?></strong><span>Current rate</span></div>
+        </div>
+        <?php if (!$commissionSubmissions): ?>
+          <p class="empty-note">No commissions have been submitted yet.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="punch-table">
+              <thead>
+                <tr>
+                  <th>Submitted</th>
+                  <th>Call Sign</th>
+                  <th>Name</th>
+                  <th>Receipts</th>
+                  <th>Sales</th>
+                  <th>Commission earned</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($commissionSubmissions as $submission): ?>
+                  <tr>
+                    <td><a href="admin.php?section=commissions&amp;id=<?= h((string) $submission['id']) ?>"><?= h(format_stamp($submission['submitted_at'])) ?></a></td>
+                    <td><?= h($submission['callsign'] !== '' ? $submission['callsign'] : '—') ?></td>
+                    <td><?= h($submission['employee_name']) ?></td>
+                    <td><?= h((string) $submission['receipt_count']) ?></td>
+                    <td class="hours-cell"><?= h(format_commission_money((int) $submission['sales_cents'])) ?></td>
+                    <td class="hours-cell"><?= h(format_commission_money((int) $submission['earned_cents'])) ?></td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      <?php endif; ?>
 
     <?php elseif ($section === 'certs'): ?>
       <div class="section-head">

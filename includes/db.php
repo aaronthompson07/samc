@@ -299,6 +299,61 @@ function db_install(): void
             INDEX (min_hours)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS commission_items (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(120) NOT NULL,
+            price_cents INT NOT NULL,
+            earns_commission TINYINT(1) NOT NULL DEFAULT 1,
+            active TINYINT(1) NOT NULL DEFAULT 1,
+            sort_order INT NOT NULL DEFAULT 0
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS commission_submissions (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            submitted_at VARCHAR(32) NOT NULL,
+            commission_percent DECIMAL(5,2) NOT NULL,
+            receipt_count INT NOT NULL,
+            sales_cents INT NOT NULL,
+            commissionable_cents INT NOT NULL,
+            earned_cents INT NOT NULL,
+            INDEX (employee_id),
+            INDEX (submitted_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS commission_receipts (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            submission_id INT UNSIGNED NULL,
+            receipt_id VARCHAR(40) NOT NULL,
+            discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
+            status VARCHAR(16) NOT NULL DEFAULT "draft",
+            sales_cents INT NOT NULL DEFAULT 0,
+            commissionable_cents INT NOT NULL DEFAULT 0,
+            earned_cents INT NOT NULL DEFAULT 0,
+            created_at VARCHAR(32) NOT NULL,
+            UNIQUE KEY receipt_id (receipt_id),
+            INDEX (employee_id),
+            INDEX (submission_id),
+            INDEX (status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS commission_receipt_items (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            receipt_row_id INT UNSIGNED NOT NULL,
+            item_id INT UNSIGNED NOT NULL,
+            item_name VARCHAR(120) NOT NULL,
+            unit_price_cents INT NOT NULL,
+            quantity INT NOT NULL,
+            earns_commission TINYINT(1) NOT NULL,
+            line_cents INT NOT NULL,
+            INDEX (receipt_row_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
 
     db_add_column('employees', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
     db_add_column('employees', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');

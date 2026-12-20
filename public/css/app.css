@@ -1172,6 +1172,22 @@ textarea { min-height: 110px; resize: vertical; }
   justify-self: start;
 }
 .bonus-scale-add { margin: 20px 0 0; }
+.commission-stack { display: grid; gap: 22px; }
+.commission-receipt { margin-top: 8px; }
+.commission-item-table input,
+.commission-admin-table input[type="text"] {
+  width: 100%;
+  max-width: 220px;
+}
+.commission-item-table input { max-width: 90px; }
+.commission-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ice);
+}
+.commission-inline-form { display: inline; }
+.commission-submit { margin-top: 16px; }
 .admin-roster-group .bonus-scale-add { margin-top: 16px; }
 .correction-cell {
   max-width: 260px;

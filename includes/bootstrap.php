@@ -23,6 +23,7 @@ define('PUBLIC_PATH', ROOT_PATH . DIRECTORY_SEPARATOR . 'public');
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/store.php';
+require_once __DIR__ . '/commissions.php';
 require_once __DIR__ . '/psych.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/google.php';

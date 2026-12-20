@@ -55,6 +55,8 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="admin.php?section=hours" <?= $adminSection === 'hours' ? 'aria-current="page"' : '' ?>>Hours report</a>
           <a href="admin.php?section=bonuses" <?= $adminSection === 'bonuses' ? 'aria-current="page"' : '' ?>>Monthly bonuses</a>
           <a href="admin.php?section=bonus-scales" <?= $adminSection === 'bonus-scales' ? 'aria-current="page"' : '' ?>>Bonus scales</a>
+          <a href="admin.php?section=commission-setup" <?= $adminSection === 'commission-setup' ? 'aria-current="page"' : '' ?>>Commission setup</a>
+          <a href="admin.php?section=commissions" <?= $adminSection === 'commissions' ? 'aria-current="page"' : '' ?>>Commissions</a>
           <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
           <a href="admin.php?section=roster" <?= $adminSection === 'roster' ? 'aria-current="page"' : '' ?>>Roster</a>
           <a href="admin.php?section=approvals" <?= $adminSection === 'approvals' ? 'aria-current="page"' : '' ?>>Pending approvals</a>
@@ -82,6 +84,7 @@ function render_header(string $title, string $active, array $user, string $admin
             <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>>FTO</a>
           <?php endif; ?>
           <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
+          <a href="commissions.php" <?= $active === 'commissions' ? 'aria-current="page"' : '' ?>>Commissions</a>
           <?php if (employee_can_view_psych($user)): ?>
             <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>>Psych</a>
           <?php endif; ?>
