@@ -61,5 +61,6 @@ $googleReady = google_configured();
       <?php endif; ?>
     </section>
   </main>
+  <p class="login-legal">By signing in, you agree to the <a href="terms.php">Terms of Service</a> and <a href="privacy.php">Privacy Policy</a>.</p>
 </body>
 </html>

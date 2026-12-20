@@ -127,7 +127,7 @@ function render_footer(): void
   <footer class="site-footer">
     <div class="wrap legal">
       <span>San Andreas Medical Center · Internal staff systems</span>
-      <span>Central Hospital</span>
+      <span><a href="privacy.php">Privacy Policy</a> · <a href="terms.php">Terms of Service</a></span>
     </div>
   </footer>
   <script src="js/app.js"></script>

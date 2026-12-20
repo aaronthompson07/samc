@@ -384,6 +384,53 @@ textarea { min-height: 110px; resize: vertical; }
 .demo-note { color: var(--muted); margin: 18px 0 0; font-size: 0.92rem; }
 .google-btn { display: inline-flex; width: 100%; justify-content: center; margin-top: 8px; }
 .login-error { grid-column: 1 / -1; }
+.login-legal {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.login-legal a,
+.legal a,
+.legal-links a,
+.legal-brand { color: var(--cyan); }
+.legal-body { padding: 32px 16px 48px; }
+.legal-shell {
+  width: min(820px, 100%);
+  margin: 0 auto;
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: rgba(0, 16, 56, 0.72);
+  box-shadow: var(--shadow-cyan);
+}
+.legal-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+  font-weight: 800;
+}
+.legal-brand img {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+}
+.legal-shell h1 { margin-bottom: 8px; }
+.legal-shell h2 {
+  margin: 28px 0 10px;
+  font-size: 1.15rem;
+}
+.legal-shell p,
+.legal-shell li { color: var(--ice); line-height: 1.65; }
+.legal-shell ul { padding-left: 1.2rem; }
+.legal-updated { color: var(--muted); }
+.legal-links {
+  display: flex;
+  gap: 18px;
+  margin-top: 32px;
+}
 .claim-stack { display: grid; gap: 18px; }
 .claim-grid {
   display: grid;
@@ -1065,6 +1112,7 @@ textarea { min-height: 110px; resize: vertical; }
   .admin-cert-grid,
   .form-row,
   .login-shell-split,
+  .legal-links,
   .psych-layout,
   .psych-chart,
   .psych-patient-grid {
