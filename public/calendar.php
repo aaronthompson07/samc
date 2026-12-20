@@ -127,7 +127,7 @@ $weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 render_header('Calendar', 'calendar', $user);
 ?>
 <section class="page-hero">
-  <div class="wrap">
+  <div class="wrap wrap-wide">
     <p class="eyebrow">Hospital calendar</p>
     <h1>Events and meetings</h1>
     <p class="lead">Staff can view the hospital calendar. All times are Eastern. High Command adds events and meetings.</p>
@@ -135,7 +135,7 @@ render_header('Calendar', 'calendar', $user);
 </section>
 
 <section class="section">
-  <div class="wrap calendar-layout">
+  <div class="wrap wrap-wide calendar-layout calendar-wide">
     <div>
       <div class="section-head month-head">
         <div>

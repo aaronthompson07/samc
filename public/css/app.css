@@ -74,6 +74,9 @@ p { margin: 0 0 1em; }
   width: min(var(--max), calc(100% - 40px));
   margin-inline: auto;
 }
+.wrap-wide {
+  width: min(1560px, calc(100% - 40px));
+}
 
 .site-header {
   position: sticky;
@@ -1256,6 +1259,22 @@ textarea { min-height: 110px; resize: vertical; }
 .calendar-pill.meeting { background: rgba(125, 255, 255, 0.16); color: var(--cyan); }
 .calendar-pill.event { background: rgba(248, 152, 200, 0.16); color: var(--pink-soft); }
 .calendar-more { color: var(--muted); padding-left: 0; }
+.calendar-layout.calendar-wide {
+  grid-template-columns: minmax(0, 2.15fr) minmax(280px, 0.7fr);
+}
+.calendar-wide .calendar-cell {
+  height: 124px;
+  padding: 10px;
+}
+.calendar-wide .calendar-pill {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  border-radius: 10px;
+  line-height: 1.25;
+  font-size: 0.76rem;
+}
 .calendar-side { display: grid; gap: 18px; align-content: start; }
 .calendar-agenda { display: grid; gap: 12px; }
 .calendar-item {
@@ -1330,6 +1349,7 @@ textarea { min-height: 110px; resize: vertical; }
   .fto-top,
   .split-fto,
   .calendar-layout,
+  .calendar-layout.calendar-wide,
   .admin-cert-grid,
   .form-row,
   .form-row.three,
@@ -1344,7 +1364,8 @@ textarea { min-height: 110px; resize: vertical; }
   .home-carousel-slide img { height: min(42vh, 320px); }
   .cert-toggle-row { justify-content: flex-start; }
   .calendar-grid { gap: 4px; }
-  .calendar-cell { height: 52px; min-height: 52px; padding: 6px; }
+  .calendar-cell,
+  .calendar-wide .calendar-cell { height: 52px; min-height: 52px; padding: 6px; }
   .calendar-pill,
   .calendar-more { display: none; }
   .calendar-cell.has-items .calendar-daynum::after {
@@ -1391,7 +1412,8 @@ textarea { min-height: 110px; resize: vertical; }
 }
 
 @media (max-width: 560px) {
-  .wrap { width: min(var(--max), calc(100% - 28px)); }
+  .wrap,
+  .wrap-wide { width: calc(100% - 28px); }
   .header-inner { padding: 0 12px; gap: 10px; }
   .brand { gap: 8px; min-width: 0; }
   .brand img { width: 42px; height: 42px; }
