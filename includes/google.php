@@ -54,6 +54,8 @@ function google_auth_url(string $role): string
         'scope' => 'openid email profile',
         'state' => $state,
         'prompt' => 'select_account',
+        // POST the result back so IIS never sees https:// in the callback URL.
+        'response_mode' => 'form_post',
     ]);
 }
 

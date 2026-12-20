@@ -3,11 +3,17 @@ declare(strict_types=1);
 
 date_default_timezone_set('America/Chicago');
 
+$https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || ((string) ($_SERVER['SERVER_PORT'] ?? '') === '443')
+    || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+
 session_set_cookie_params([
     'lifetime' => 0,
     'path' => '/',
+    'secure' => $https,
     'httponly' => true,
-    'samesite' => 'Lax',
+    // Google returns the sign-in result with a cross-site POST.
+    'samesite' => $https ? 'None' : 'Lax',
 ]);
 session_start();
 

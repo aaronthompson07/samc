@@ -28,30 +28,8 @@ function finish_google_login(array $identity, string $role): void
     throw new RuntimeException('Choose staff or patient sign-in.');
 }
 
-$error = '';
-
-try {
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        csrf_check();
-        $role = (string) ($_POST['role'] ?? '');
-        $code = trim((string) ($_POST['code'] ?? ''));
-        if ($code === '') {
-            throw new RuntimeException('Google sign-in was cancelled.');
-        }
-        $identity = google_exchange_code($code, 'postmessage');
-        finish_google_login($identity, $role);
-    }
-
-    if (isset($_GET['error'])) {
-        throw new RuntimeException('Google sign-in was cancelled.');
-    }
-
-    if (!isset($_GET['code'])) {
-        header('Location: index.php');
-        exit;
-    }
-
-    $state = (string) ($_GET['state'] ?? '');
+function complete_google_callback(string $code, string $state): void
+{
     $expected = (string) ($_SESSION['oauth_state'] ?? '');
     $role = (string) ($_SESSION['oauth_role'] ?? '');
     unset($_SESSION['oauth_state'], $_SESSION['oauth_role']);
@@ -59,8 +37,40 @@ try {
         throw new RuntimeException('Google sign-in could not be verified. Try again.');
     }
 
-    $identity = google_exchange_code((string) $_GET['code']);
+    $identity = google_exchange_code($code);
     finish_google_login($identity, $role);
+}
+
+$error = '';
+
+try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (isset($_POST['error'])) {
+            throw new RuntimeException('Google sign-in was cancelled.');
+        }
+        $code = trim((string) ($_POST['code'] ?? ''));
+        $state = (string) ($_POST['state'] ?? '');
+        if ($code === '') {
+            throw new RuntimeException('Google sign-in was cancelled.');
+        }
+        complete_google_callback($code, $state);
+    }
+
+    $role = (string) ($_GET['role'] ?? $_SESSION['oauth_role'] ?? '');
+
+    if (isset($_GET['error'])) {
+        throw new RuntimeException('Google sign-in was cancelled.');
+    }
+
+    if (!isset($_GET['code'])) {
+        if (!in_array($role, ['staff', 'patient'], true)) {
+            throw new RuntimeException('Choose staff or patient sign-in.');
+        }
+        header('Location: ' . google_auth_url($role));
+        exit;
+    }
+
+    complete_google_callback((string) $_GET['code'], (string) ($_GET['state'] ?? ''));
 } catch (Throwable $exception) {
     $error = $exception->getMessage();
 }
