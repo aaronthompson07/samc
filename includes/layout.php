@@ -18,10 +18,10 @@ function render_header(string $title, string $active, array $user): void
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="portal-app">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
+    <div class="header-inner">
       <a class="brand" href="<?= $unclaimed ? 'claim.php' : 'dashboard.php' ?>">
         <img src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
         <span class="brand-text">
@@ -29,10 +29,20 @@ function render_header(string $title, string $active, array $user): void
           <span>Internal Portal</span>
         </span>
       </a>
-      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
-        <span></span>
-      </button>
-      <nav class="nav" id="site-nav">
+      <div class="header-actions">
+        <?php if (!$unclaimed): ?>
+          <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>
+        <?php endif; ?>
+        <a class="nav-cta" href="logout.php">Sign out</a>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+          <span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+  <div class="portal-shell">
+    <aside class="side-nav" id="site-nav">
+      <nav class="nav" aria-label="Portal sections">
         <?php if ($unclaimed): ?>
           <a href="claim.php" <?= $active === 'claim' ? 'aria-current="page"' : '' ?>>Claim roster</a>
           <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
@@ -53,27 +63,25 @@ function render_header(string $title, string $active, array $user): void
           <?php if (employee_can_view_admin($user)): ?>
             <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>>Admin</a>
           <?php endif; ?>
-          <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>
         <?php endif; ?>
-        <a class="nav-cta" href="logout.php">Sign out</a>
       </nav>
-    </div>
-  </header>
-  <div class="user-bar">
-    <div class="wrap user-bar-inner">
-      <?php if ($unclaimed): ?>
-        <span><?= h($user['name']) ?> · <?= h((string) ($user['email'] ?? '')) ?></span>
-        <span>Roster not claimed</span>
-      <?php else: ?>
-        <span><?= h($user['name']) ?> · <?= h(employee_identifier($user)) ?></span>
-        <?php $userTitle = employee_roster_title($user); ?>
-        <?php if ($userTitle !== ''): ?>
-          <span><?= h($userTitle) ?></span>
-        <?php endif; ?>
-      <?php endif; ?>
-    </div>
-  </div>
-  <main id="main">
+    </aside>
+    <div class="portal-main">
+      <div class="user-bar">
+        <div class="wrap user-bar-inner">
+          <?php if ($unclaimed): ?>
+            <span><?= h($user['name']) ?> · <?= h((string) ($user['email'] ?? '')) ?></span>
+            <span>Roster not claimed</span>
+          <?php else: ?>
+            <span><?= h($user['name']) ?> · <?= h(employee_identifier($user)) ?></span>
+            <?php $userTitle = employee_roster_title($user); ?>
+            <?php if ($userTitle !== ''): ?>
+              <span><?= h($userTitle) ?></span>
+            <?php endif; ?>
+          <?php endif; ?>
+        </div>
+      </div>
+      <main id="main">
     <?php
 }
 
@@ -92,10 +100,10 @@ function render_patient_header(string $title, array $patient): void
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="portal-app">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
-    <div class="wrap header-inner">
+    <div class="header-inner">
       <a class="brand" href="patient.php">
         <img src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
         <span class="brand-text">
@@ -103,35 +111,43 @@ function render_patient_header(string $title, array $patient): void
           <span>Patient Portal</span>
         </span>
       </a>
-      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
-        <span></span>
-      </button>
-      <nav class="nav" id="site-nav">
-        <a href="patient.php" aria-current="page">My care</a>
+      <div class="header-actions">
         <a class="nav-cta" href="logout.php">Sign out</a>
-      </nav>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+          <span></span>
+        </button>
+      </div>
     </div>
   </header>
-  <div class="user-bar">
-    <div class="wrap user-bar-inner">
-      <span><?= h($patient['name'] !== '' ? $patient['name'] : 'New patient') ?> · <?= h((string) (($patient['email'] ?? '') !== '' ? $patient['email'] : $patient['username'])) ?></span>
-      <span>Patient</span>
-    </div>
-  </div>
-  <main id="main">
+  <div class="portal-shell">
+    <aside class="side-nav" id="site-nav">
+      <nav class="nav" aria-label="Patient sections">
+        <a href="patient.php" aria-current="page">My care</a>
+      </nav>
+    </aside>
+    <div class="portal-main">
+      <div class="user-bar">
+        <div class="wrap user-bar-inner">
+          <span><?= h($patient['name'] !== '' ? $patient['name'] : 'New patient') ?> · <?= h((string) (($patient['email'] ?? '') !== '' ? $patient['email'] : $patient['username'])) ?></span>
+          <span>Patient</span>
+        </div>
+      </div>
+      <main id="main">
     <?php
 }
 
 function render_footer(): void
 {
     ?>
-  </main>
-  <footer class="site-footer">
-    <div class="wrap legal">
-      <span>San Andreas Medical Center · Internal staff systems</span>
-      <span><a href="privacy.php">Privacy Policy</a> · <a href="terms.php">Terms of Service</a></span>
+      </main>
+      <footer class="site-footer">
+        <div class="wrap legal">
+          <span>San Andreas Medical Center · Internal staff systems</span>
+          <span><a href="privacy.php">Privacy Policy</a> · <a href="terms.php">Terms of Service</a></span>
+        </div>
+      </footer>
     </div>
-  </footer>
+  </div>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -13,12 +13,18 @@ if (copyReport && correctedReport) {
 }
 
 const toggle = document.querySelector(".menu-toggle");
-const nav = document.querySelector(".nav");
+const sideNav = document.querySelector(".side-nav");
 
-if (toggle && nav) {
+if (toggle && sideNav) {
   toggle.addEventListener("click", () => {
-    const open = nav.classList.toggle("open");
+    const open = sideNav.classList.toggle("open");
     toggle.setAttribute("aria-expanded", String(open));
+  });
+  sideNav.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", () => {
+      sideNav.classList.remove("open");
+      toggle.setAttribute("aria-expanded", "false");
+    });
   });
 }
 
