@@ -74,7 +74,7 @@ render_header('Claim roster', 'claim', $user);
   <div class="wrap">
     <p class="eyebrow">Staff portal</p>
     <h1>Claim your roster spot</h1>
-    <p class="lead">You are signed in as <?= h($identity['email']) ?>. Choose the unclaimed roster person that belongs to you. ER-1 through ER-8 need High Command approval. Every other callsign can be claimed right away. If no High Command account is linked yet, those command claims can go through so the first High Command person can get in.</p>
+    <p class="lead">You are signed in as <?= h($identity['email']) ?>. Choose the unclaimed roster person that belongs to you. ER-1 through ER-8 and Medical Board need High Command approval. Every other callsign can be claimed right away. If no High Command account is linked yet, those claims can go through so the first High Command person can get in.</p>
   </div>
 </section>
 
@@ -86,7 +86,7 @@ render_header('Claim roster', 'claim', $user);
     <?php if ($pending && $pendingEmployee): ?>
       <div class="panel">
         <h2>Waiting for approval</h2>
-        <p>You asked to claim <?= h($pendingEmployee['name']) ?> · <?= h(employee_identifier($pendingEmployee)) ?>. High Command has to approve ER-1 through ER-8 before that callsign is linked to this Google account.</p>
+        <p>You asked to claim <?= h($pendingEmployee['name']) ?> · <?= h(employee_identifier($pendingEmployee)) ?>. High Command has to approve this claim before that callsign is linked to this Google account.</p>
         <form method="post">
           <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
           <input type="hidden" name="action" value="cancel_claim">

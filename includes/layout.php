@@ -43,12 +43,14 @@ function render_header(string $title, string $active, array $user): void
           <a href="sops.php" <?= $active === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
           <a href="timeclock.php" <?= $active === 'timeclock' ? 'aria-current="page"' : '' ?>>Timeclock</a>
           <a href="calendar.php" <?= $active === 'calendar' ? 'aria-current="page"' : '' ?>>Calendar</a>
+          <a href="meetings.php" <?= $active === 'meetings' ? 'aria-current="page"' : '' ?>>Meetings</a>
+          <a href="vote.php" <?= $active === 'vote' ? 'aria-current="page"' : '' ?>>Vote</a>
           <a href="fto.php" <?= $active === 'fto' ? 'aria-current="page"' : '' ?>>FTO</a>
           <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
-          <?php if (employee_is_psych_provider($user)): ?>
+          <?php if (employee_can_view_psych($user)): ?>
             <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>>Psych</a>
           <?php endif; ?>
-          <?php if (employee_is_command($user)): ?>
+          <?php if (employee_can_view_admin($user)): ?>
             <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>>Admin</a>
           <?php endif; ?>
           <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>

@@ -11,6 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     try {
+        reject_view_only_write($user);
         if ($action === 'claim_patient') {
             $patientId = (int) ($_POST['patient_id'] ?? 0);
             $patient = psych_patient_by_id($patientId);
@@ -30,10 +31,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$myPatients = psych_patients_for_provider((int) $user['id']);
+$viewOnly = employee_is_medical_board($user);
+$myPatients = $viewOnly ? psych_patients() : psych_patients_for_provider((int) $user['id']);
 $unassigned = psych_unassigned_patients();
+$upcomingSource = $viewOnly ? psych_all_appointments() : psych_appointments_for_provider((int) $user['id']);
 $upcoming = array_values(array_filter(
-    psych_appointments_for_provider((int) $user['id']),
+    $upcomingSource,
     static function (array $appointment): bool {
         $status = (string) ($appointment['status'] ?? '');
         if (!in_array($status, ['requested', 'scheduled'], true)) {
@@ -48,8 +51,8 @@ render_header('Psych', 'psych', $user);
 <section class="page-hero">
   <div class="wrap">
     <p class="eyebrow">Psychiatric care</p>
-    <h1>Your psych patients</h1>
-    <p class="lead">Open a chart to write notes, record conditions, and manage appointments. Use the psych calendar to see when those appointments fall.</p>
+    <h1><?= $viewOnly ? 'Psych charts' : 'Your psych patients' ?></h1>
+    <p class="lead"><?= $viewOnly ? 'Medical Board can open every psych chart, note, condition, and appointment. Nothing on these pages can be changed from a Medical Board account.' : 'Open a chart to write notes, record conditions, and manage appointments. Use the psych calendar to see when those appointments fall.' ?></p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="psych-calendar.php">Open psych calendar</a>
     </div>
@@ -65,8 +68,8 @@ render_header('Psych', 'psych', $user);
       <div>
         <div class="section-head">
           <div>
-            <p class="eyebrow">Assigned</p>
-            <h2>My patients</h2>
+            <p class="eyebrow"><?= $viewOnly ? 'All charts' : 'Assigned' ?></p>
+            <h2><?= $viewOnly ? 'Patients' : 'My patients' ?></h2>
           </div>
           <p><?= count($myPatients) ?> charts</p>
         </div>
@@ -104,12 +107,16 @@ render_header('Psych', 'psych', $user);
                   <span class="duty-pill off"><?= h($patient['username']) ?></span>
                 </div>
                 <p>This patient has not chosen a provider yet.</p>
-                <form method="post">
-                  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                  <input type="hidden" name="action" value="claim_patient">
-                  <input type="hidden" name="patient_id" value="<?= h((string) $patient['id']) ?>">
-                  <button class="btn btn-secondary" type="submit">Take as my patient</button>
-                </form>
+                <?php if ($viewOnly): ?>
+                  <a class="btn btn-secondary" href="psych-patient.php?id=<?= h((string) $patient['id']) ?>">Open chart</a>
+                <?php else: ?>
+                  <form method="post">
+                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="claim_patient">
+                    <input type="hidden" name="patient_id" value="<?= h((string) $patient['id']) ?>">
+                    <button class="btn btn-secondary" type="submit">Take as my patient</button>
+                  </form>
+                <?php endif; ?>
               </article>
             <?php endforeach; ?>
           </div>

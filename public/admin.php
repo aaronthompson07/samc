@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
-$user = require_command();
+$user = require_admin_view();
+$canEdit = employee_is_command($user);
 $flash = '';
 $error = '';
 if (!empty($_SESSION['admin_flash'])) {
@@ -11,15 +12,17 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'certs', 'roster', 'sops', 'ai'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'certs', 'roster', 'meetings', 'sops', 'ai'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
-if (in_array($section, ['sops', 'ai'], true) && !$isHighCommand) {
+if (in_array($section, ['meetings', 'sops', 'ai'], true) && !$isHighCommand && !employee_is_medical_board($user)) {
     $section = 'tasks';
 }
 $sopId = (string) ($_GET['id'] ?? '');
 $editingSop = $sopId !== '' ? sop_by_id($sopId) : null;
+$meetingId = (int) ($_GET['meeting_id'] ?? 0);
+$editingMeeting = $meetingId > 0 ? meeting_note_by_id($meetingId) : null;
 $groups = roster_groups();
 $rosterAnchor = '';
 
@@ -41,11 +44,10 @@ $monthKey = sprintf('%04d-%02d', $year, $month);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = (string) ($_POST['action'] ?? '');
-
     if ($action === 'upload_sop_image') {
         header('Content-Type: application/json; charset=UTF-8');
         try {
-            if (!$isHighCommand) {
+            if (!$canEdit || !$isHighCommand) {
                 throw new RuntimeException('Only High Command can change the SOP book.');
             }
             $saved = save_sop_image($_FILES['image'] ?? []);
@@ -58,6 +60,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     try {
+        if (!$canEdit) {
+            throw new RuntimeException('Medical Board can view the portal, but cannot change anything.');
+        }
         if ($action === 'add_task') {
             $track = (string) ($_POST['track'] ?? '');
             $section = 'tasks';
@@ -133,12 +138,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         } elseif ($action === 'add_staff') {
             $addedName = (string) ($_POST['name'] ?? '');
-            add_roster_employee([
+            $created = add_roster_employee([
                 'name' => $addedName,
                 'group' => (string) ($_POST['group'] ?? ''),
                 'callsign' => (string) ($_POST['callsign'] ?? ''),
             ]);
-            $flash = 'Staff member added to the roster.';
+            $flash = (string) $created['name'] . ' was added to the roster as ' . employee_identifier($created) . '.';
             $priorMatches = roster_removed_name_matches($addedName);
             if ($priorMatches) {
                 $prior = $priorMatches[0];
@@ -265,6 +270,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $sopId = '';
             }
             $section = 'sops';
+        } elseif ($action === 'add_meeting_note' || $action === 'edit_meeting_note' || $action === 'delete_meeting_note') {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can change meeting notes.');
+            }
+            if ($action === 'add_meeting_note') {
+                $editingMeeting = save_meeting_note($_POST, $user);
+                $meetingId = (int) $editingMeeting['id'];
+                $flash = 'Meeting notes posted.';
+            } elseif ($action === 'edit_meeting_note') {
+                $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+                $editingMeeting = save_meeting_note($_POST, $user, $meetingId);
+                $flash = 'Meeting notes updated.';
+            } else {
+                delete_meeting_note((int) ($_POST['meeting_id'] ?? 0));
+                $editingMeeting = null;
+                $meetingId = 0;
+                $flash = 'Meeting notes deleted.';
+            }
+            $section = 'meetings';
         }
         if ($error === '' && $section === 'roster' && $flash !== '') {
             $_SESSION['admin_flash'] = $flash;
@@ -275,6 +299,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: admin.php?section=roster' . $notesQuery . $hash);
             exit;
         }
+        if ($error === '' && $section === 'meetings' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            $meetingQuery = $meetingId > 0 && (string) ($_POST['action'] ?? '') !== 'delete_meeting_note'
+                ? '&meeting_id=' . $meetingId
+                : '';
+            header('Location: admin.php?section=meetings' . $meetingQuery);
+            exit;
+        }
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();
         if (in_array($action, ['add_sop', 'edit_sop', 'delete_sop'], true) && $isHighCommand) {
@@ -282,6 +314,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($action === 'edit_sop') {
                 $sopId = (string) ($_POST['id'] ?? '');
                 $editingSop = sop_by_id($sopId);
+            }
+        }
+        if (in_array($action, ['add_meeting_note', 'edit_meeting_note', 'delete_meeting_note'], true) && $isHighCommand) {
+            $section = 'meetings';
+            if ($action === 'edit_meeting_note') {
+                $meetingId = (int) ($_POST['meeting_id'] ?? 0);
+                $editingMeeting = meeting_note_by_id($meetingId);
             }
         }
     }
@@ -344,6 +383,19 @@ $removedEmployees = array_values(array_filter(
     static fn(array $employee): bool => empty($employee['active'])
 ));
 usort($removedEmployees, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
+$meetingNotes = meeting_notes_all();
+$meetingDraft = [
+    'month_key' => (string) ($editingMeeting['month_key'] ?? current_month_key()),
+    'title' => (string) ($editingMeeting['title'] ?? ''),
+    'body' => (string) ($editingMeeting['body'] ?? ''),
+];
+if ($error !== '' && in_array((string) ($_POST['action'] ?? ''), ['add_meeting_note', 'edit_meeting_note'], true)) {
+    $meetingDraft = [
+        'month_key' => (string) ($_POST['month_key'] ?? current_month_key()),
+        'title' => (string) ($_POST['title'] ?? ''),
+        'body' => (string) ($_POST['body'] ?? ''),
+    ];
+}
 $years = range((int) date('Y') - 4, (int) date('Y') + 1);
 $monthNames = [
     1 => 'January', 2 => 'February', 3 => 'March', 4 => 'April',
@@ -355,15 +407,16 @@ render_header('Admin', 'admin', $user);
 ?>
 <section class="page-hero">
   <div class="wrap">
-    <p class="eyebrow">Command admin</p>
-    <h1>High Command tools</h1>
-    <p class="lead">Edit track tasks, run the monthly hours report, manage certifications, and update the roster or callsigns. High Command can also edit the SOP book and the Gemini key.</p>
+    <p class="eyebrow"><?= $canEdit ? 'Command admin' : 'Medical Board' ?></p>
+    <h1><?= $canEdit ? 'High Command tools' : 'Medical Board view' ?></h1>
+    <p class="lead"><?= $canEdit ? 'Edit track tasks, run the monthly hours report, manage certifications, and update the roster or callsigns. High Command can also post meeting notes, edit the SOP book, and save the Gemini key.' : 'Medical Board can view every admin section. Nothing on this page can be changed from a Medical Board account.' ?></p>
     <div class="chip-row admin-tabs">
       <a class="chip <?= $section === 'tasks' ? 'active' : '' ?>" href="admin.php?section=tasks&track=<?= h($track) ?>">Track tasks</a>
       <a class="chip <?= $section === 'hours' ? 'active' : '' ?>" href="admin.php?section=hours&year=<?= h($year) ?>&month=<?= h($month) ?>">Hours report</a>
       <a class="chip <?= $section === 'certs' ? 'active' : '' ?>" href="admin.php?section=certs">Certifications</a>
       <a class="chip <?= $section === 'roster' ? 'active' : '' ?>" href="admin.php?section=roster">Roster</a>
-      <?php if ($isHighCommand): ?>
+      <?php if ($isHighCommand || employee_is_medical_board($user)): ?>
+        <a class="chip <?= $section === 'meetings' ? 'active' : '' ?>" href="admin.php?section=meetings">Meeting notes</a>
         <a class="chip <?= $section === 'sops' ? 'active' : '' ?>" href="admin.php?section=sops">SOPs</a>
         <a class="chip <?= $section === 'ai' ? 'active' : '' ?>" href="admin.php?section=ai">Reports AI</a>
       <?php endif; ?>
@@ -399,25 +452,30 @@ render_header('Admin', 'admin', $user);
         <?php endif; ?>
         <?php foreach ($tasks as $taskId => $label): ?>
           <article class="task-admin-row">
-            <form method="post" class="inline-edit">
-              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-              <input type="hidden" name="action" value="edit_task">
-              <input type="hidden" name="track" value="<?= h($track) ?>">
-              <input type="hidden" name="task_id" value="<?= h($taskId) ?>">
-              <input type="text" name="label" value="<?= h($label) ?>" required>
-              <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
-            </form>
-            <form method="post">
-              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-              <input type="hidden" name="action" value="remove_task">
-              <input type="hidden" name="track" value="<?= h($track) ?>">
-              <input type="hidden" name="task_id" value="<?= h($taskId) ?>">
-              <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
-            </form>
+            <?php if ($canEdit): ?>
+              <form method="post" class="inline-edit">
+                <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="edit_task">
+                <input type="hidden" name="track" value="<?= h($track) ?>">
+                <input type="hidden" name="task_id" value="<?= h($taskId) ?>">
+                <input type="text" name="label" value="<?= h($label) ?>" required>
+                <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
+              </form>
+              <form method="post">
+                <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="remove_task">
+                <input type="hidden" name="track" value="<?= h($track) ?>">
+                <input type="hidden" name="task_id" value="<?= h($taskId) ?>">
+                <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
+              </form>
+            <?php else: ?>
+              <p><?= h($label) ?></p>
+            <?php endif; ?>
           </article>
         <?php endforeach; ?>
       </div>
 
+      <?php if ($canEdit): ?>
       <form class="panel form admin-add" method="post">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
         <input type="hidden" name="action" value="add_task">
@@ -428,6 +486,7 @@ render_header('Admin', 'admin', $user);
         </label>
         <button class="btn btn-primary" type="submit">Add task</button>
       </form>
+      <?php endif; ?>
 
     <?php elseif ($section === 'hours'): ?>
       <div class="section-head">
@@ -491,7 +550,7 @@ render_header('Admin', 'admin', $user);
         </div>
         <p><?= count($certEmployees) ?> people</p>
       </div>
-      <p class="cert-board-hint">Grey means they do not have it. Color means they do. Click a certification to add or remove it.</p>
+      <p class="cert-board-hint"><?= $canEdit ? 'Grey means they do not have it. Color means they do. Click a certification to add or remove it.' : 'Grey means they do not have it. Color means they do.' ?></p>
       <div class="cert-board" data-cert-board>
         <?php foreach ($certEmployees as $employee): ?>
           <?php $held = employee_certification_map($employee); ?>
@@ -505,22 +564,93 @@ render_header('Admin', 'admin', $user);
                   $shortLabel = roster_certification_label($trackKey, $trackLabel);
                   $specialty = roster_certification_is_specialty($trackKey);
                 ?>
-                <form method="post" action="admin.php?section=certs">
-                  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                  <input type="hidden" name="action" value="toggle_cert">
-                  <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
-                  <input type="hidden" name="track" value="<?= h($trackKey) ?>">
-                  <button
-                    class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"
-                    type="submit"
-                    aria-pressed="<?= $hasCert ? 'true' : 'false' ?>"
-                    title="<?= h(($hasCert ? 'Remove ' : 'Add ') . $trackLabel . ' for ' . employee_identifier($employee)) ?>"
-                  ><?= h($shortLabel) ?></button>
-                </form>
+                <?php if ($canEdit): ?>
+                  <form method="post" action="admin.php?section=certs">
+                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="toggle_cert">
+                    <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                    <input type="hidden" name="track" value="<?= h($trackKey) ?>">
+                    <button
+                      class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"
+                      type="submit"
+                      aria-pressed="<?= $hasCert ? 'true' : 'false' ?>"
+                      title="<?= h(($hasCert ? 'Remove ' : 'Add ') . $trackLabel . ' for ' . employee_identifier($employee)) ?>"
+                    ><?= h($shortLabel) ?></button>
+                  </form>
+                <?php else: ?>
+                  <span class="cert-toggle <?= $hasCert ? 'on' : 'off' ?><?= $specialty ? ' specialty' : '' ?>"><?= h($shortLabel) ?></span>
+                <?php endif; ?>
               <?php endforeach; ?>
             </div>
           </article>
         <?php endforeach; ?>
+      </div>
+    <?php elseif ($section === 'meetings'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">High Command</p>
+          <h2>Meeting notes</h2>
+        </div>
+        <p><?= count($meetingNotes) ?> posted</p>
+      </div>
+      <?php if ($canEdit): ?>
+        <form class="panel form admin-add" method="post">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="<?= $editingMeeting ? 'edit_meeting_note' : 'add_meeting_note' ?>">
+          <?php if ($editingMeeting): ?>
+            <input type="hidden" name="meeting_id" value="<?= h((string) $editingMeeting['id']) ?>">
+          <?php endif; ?>
+          <h2><?= $editingMeeting ? 'Edit meeting notes' : 'Post meeting notes' ?></h2>
+          <p class="muted">Staff can read these notes on the Meetings page. High Command posts and edits them here.</p>
+          <label>Meeting month
+            <input type="month" name="month_key" required value="<?= h($meetingDraft['month_key']) ?>">
+          </label>
+          <label>Title
+            <input type="text" name="title" required maxlength="190" value="<?= h($meetingDraft['title']) ?>" placeholder="December monthly meeting">
+          </label>
+          <label>Notes
+            <textarea name="body" required rows="12" maxlength="20000" placeholder="Write the meeting notes staff should be able to read."><?= h($meetingDraft['body']) ?></textarea>
+          </label>
+          <div class="hero-actions">
+            <button class="btn btn-primary" type="submit"><?= $editingMeeting ? 'Save notes' : 'Post notes' ?></button>
+            <?php if ($editingMeeting): ?>
+              <a class="btn btn-secondary" href="admin.php?section=meetings">Cancel edit</a>
+            <?php endif; ?>
+          </div>
+        </form>
+      <?php else: ?>
+        <p class="muted">Medical Board can read posted meeting notes. High Command posts and edits them.</p>
+      <?php endif; ?>
+
+      <div class="meeting-stack">
+        <?php if (!$meetingNotes): ?>
+          <p class="empty-note">No meeting notes have been posted yet.</p>
+        <?php else: ?>
+          <?php foreach ($meetingNotes as $note): ?>
+            <article class="panel meeting-note">
+              <div class="staff-top">
+                <div>
+                  <p class="eyebrow"><?= h(format_month_label((string) $note['month_key'])) ?></p>
+                  <h2><?= h((string) $note['title']) ?></h2>
+                </div>
+                <span class="muted"><?= h(format_stamp((string) $note['updated_at'])) ?></span>
+              </div>
+              <p class="muted">Posted by <?= h((string) $note['author_name']) ?><?= $note['author_callsign'] !== '' ? ' · ' . h((string) $note['author_callsign']) : '' ?></p>
+              <div class="meeting-body"><?= nl2br(h((string) $note['body'])) ?></div>
+              <?php if ($canEdit): ?>
+                <div class="hero-actions">
+                  <a class="btn btn-secondary" href="admin.php?section=meetings&meeting_id=<?= h((string) $note['id']) ?>">Edit</a>
+                  <form method="post">
+                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="delete_meeting_note">
+                    <input type="hidden" name="meeting_id" value="<?= h((string) $note['id']) ?>">
+                    <button class="btn btn-secondary" type="submit">Delete</button>
+                  </form>
+                </div>
+              <?php endif; ?>
+            </article>
+          <?php endforeach; ?>
+        <?php endif; ?>
       </div>
     <?php elseif ($section === 'sops'): ?>
       <div class="section-head">
@@ -546,9 +676,25 @@ render_header('Admin', 'admin', $user);
               </li>
             <?php endforeach; ?>
           </ol>
-          <a class="btn btn-secondary sop-new-section" href="admin.php?section=sops">New section</a>
+          <?php if ($canEdit): ?>
+            <a class="btn btn-secondary sop-new-section" href="admin.php?section=sops">New section</a>
+          <?php endif; ?>
         </aside>
 
+        <?php if (!$canEdit): ?>
+          <article class="book sop-editor-book">
+            <div class="book-spine" aria-hidden="true"></div>
+            <div class="book-page">
+              <?php if ($editingSop): ?>
+                <p class="eyebrow"><?= h($sopDraft['chapter']) ?></p>
+                <h2><?= h($sopDraft['title']) ?></h2>
+                <?php sop_render_blocks($sopDraft['blocks']); ?>
+              <?php else: ?>
+                <p class="empty-note">Choose a section to view the SOP book.</p>
+              <?php endif; ?>
+            </div>
+          </article>
+        <?php else: ?>
         <form class="sop-wysiwyg" method="post" data-sop-editor>
           <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
           <input type="hidden" name="action" value="<?= $editingSop ? 'edit_sop' : 'add_sop' ?>">
@@ -590,9 +736,10 @@ render_header('Admin', 'admin', $user);
             <?php endif; ?>
           </div>
         </form>
+        <?php endif; ?>
       </div>
 
-      <?php if ($editingSop): ?>
+      <?php if ($canEdit && $editingSop): ?>
         <form method="post" class="sop-delete-form" onsubmit="return confirm('Delete this SOP section?');">
           <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
           <input type="hidden" name="action" value="delete_sop">
@@ -608,6 +755,7 @@ render_header('Admin', 'admin', $user);
         </div>
         <p><?= ai_configured() ? 'Gemini ready' : 'Key needed' ?></p>
       </div>
+      <?php if ($canEdit): ?>
       <form class="panel form admin-add" method="post">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
         <input type="hidden" name="action" value="save_ai_key">
@@ -628,9 +776,16 @@ render_header('Admin', 'admin', $user);
           <button class="btn btn-secondary" type="submit">Remove key</button>
         </form>
       <?php endif; ?>
+      <?php else: ?>
+        <div class="panel">
+          <h2>Gemini API key</h2>
+          <p class="muted">Medical Board can see whether Reports AI is ready. The key itself stays hidden.</p>
+          <p class="form-status"><?= ai_configured() ? h(ai_key_hint()) : 'No Gemini key is saved.' ?></p>
+        </div>
+      <?php endif; ?>
     <?php else: ?>
       <section class="panel" id="pending-claims">
-        <h2>Pending ER-1 through ER-8 claims</h2>
+        <h2>Pending ER-1 through ER-8 and Medical Board claims</h2>
         <p class="muted">High Command has to approve these claims before the Google account is linked. Other callsigns are claimed without approval.</p>
         <?php if (!$pendingClaims): ?>
           <p class="empty-note">No claims are waiting for approval.</p>
@@ -658,18 +813,22 @@ render_header('Admin', 'admin', $user);
                     <td><?= h($requestedEmployee ? employee_identifier($requestedEmployee) : '—') ?></td>
                     <td><?= h((string) $request['created_at']) ?></td>
                     <td>
-                      <form method="post" class="inline-edit">
-                        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                        <input type="hidden" name="action" value="approve_claim">
-                        <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
-                        <button class="btn btn-primary edit-toggle" type="submit">Approve</button>
-                      </form>
-                      <form method="post" class="inline-edit">
-                        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                        <input type="hidden" name="action" value="deny_claim">
-                        <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
-                        <button class="btn btn-secondary edit-toggle" type="submit">Deny</button>
-                      </form>
+                      <?php if ($canEdit): ?>
+                        <form method="post" class="inline-edit">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="approve_claim">
+                          <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
+                          <button class="btn btn-primary edit-toggle" type="submit">Approve</button>
+                        </form>
+                        <form method="post" class="inline-edit">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="deny_claim">
+                          <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
+                          <button class="btn btn-secondary edit-toggle" type="submit">Deny</button>
+                        </form>
+                      <?php else: ?>
+                        <span class="muted">Waiting for High Command</span>
+                      <?php endif; ?>
                     </td>
                   </tr>
                 <?php endforeach; ?>
@@ -679,6 +838,7 @@ render_header('Admin', 'admin', $user);
         <?php endif; ?>
       </section>
 
+      <?php if ($canEdit): ?>
       <form class="panel form admin-add" method="post">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
         <input type="hidden" name="action" value="add_staff">
@@ -688,7 +848,7 @@ render_header('Admin', 'admin', $user);
             <input type="text" name="name" required placeholder="Full name">
           </label>
           <label>Callsign
-            <input type="text" name="callsign" required placeholder="ER-60">
+            <input type="text" name="callsign" placeholder="Leave blank for next open">
           </label>
         </div>
         <div class="form-row">
@@ -701,9 +861,10 @@ render_header('Admin', 'admin', $user);
             </select>
           </label>
         </div>
-        <p class="muted">New staff stay unclaimed until they sign in with Google and claim this roster person. ER-1 through ER-8 claims wait for High Command approval.</p>
+        <p class="muted">Enter a name and group. Leave the callsign blank to give them the next open callsign for that group. New staff stay unclaimed until they sign in with Google and claim this roster person. ER-1 through ER-8 and Medical Board claims wait for High Command approval.</p>
         <button class="btn btn-primary" type="submit">Add to roster</button>
       </form>
+      <?php endif; ?>
 
       <div class="section-head" style="margin-top: 28px;">
         <div>
@@ -712,7 +873,7 @@ render_header('Admin', 'admin', $user);
         </div>
         <p><?= count($employees) ?> people</p>
       </div>
-      <p class="muted">Save a callsign to set it by hand. Moving someone to another group gives them the next open callsign for that group. Removing someone frees their callsign so it can be used again. ER-1 through ER-4 keep the High Command titles for those callsigns.</p>
+      <p class="muted"><?= $canEdit ? 'Save a callsign to set it by hand. Moving someone to another group gives them the next open callsign for that group. Removing someone frees their callsign so it can be used again. ER-1 through ER-4 keep the High Command titles for those callsigns.' : 'Medical Board can view the roster, Google links, termination reasons, and staff notes. Changes stay with High Command.' ?></p>
       <div class="chip-row">
         <?php foreach ($groups as $key => $label): ?>
           <a class="chip" href="#admin-roster-<?= h($key) ?>"><?= h($label) ?></a>
@@ -756,12 +917,14 @@ render_header('Admin', 'admin', $user);
                           <?= h($employee['name']) ?>
                           <?php if (employee_is_claimed($employee)): ?>
                             <p class="muted">Google: <?= h((string) $employee['email']) ?></p>
-                            <form method="post" class="inline-edit">
-                              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                              <input type="hidden" name="action" value="unlink_gmail">
-                              <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
-                              <button class="btn btn-secondary edit-toggle" type="submit">Unlink Google</button>
-                            </form>
+                            <?php if ($canEdit): ?>
+                              <form method="post" class="inline-edit">
+                                <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                                <input type="hidden" name="action" value="unlink_gmail">
+                                <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                                <button class="btn btn-secondary edit-toggle" type="submit">Unlink Google</button>
+                              </form>
+                            <?php endif; ?>
                           <?php else: ?>
                             <?php $pendingClaim = roster_claim_request_for_employee((int) $employee['id']); ?>
                             <?php if ($pendingClaim): ?>
@@ -776,32 +939,42 @@ render_header('Admin', 'admin', $user);
                           <?php endif; ?>
                         </td>
                         <td>
-                          <form method="post" class="inline-edit callsign-edit">
-                            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                            <input type="hidden" name="action" value="edit_callsign">
-                            <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
-                            <input type="text" name="callsign" value="<?= h(employee_identifier($employee)) ?>" required aria-label="Callsign for <?= h($employee['name']) ?>">
-                            <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
-                          </form>
+                          <?php if ($canEdit): ?>
+                            <form method="post" class="inline-edit callsign-edit">
+                              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                              <input type="hidden" name="action" value="edit_callsign">
+                              <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                              <input type="text" name="callsign" value="<?= h(employee_identifier($employee)) ?>" required aria-label="Callsign for <?= h($employee['name']) ?>">
+                              <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
+                            </form>
+                          <?php else: ?>
+                            <?= h(employee_identifier($employee)) ?>
+                          <?php endif; ?>
                         </td>
                         <td>
-                          <form method="post" class="inline-edit group-edit">
-                            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                            <input type="hidden" name="action" value="edit_group">
-                            <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
-                            <select name="group" required aria-label="Group for <?= h($employee['name']) ?>">
-                              <?php foreach ($groups as $groupKey => $groupLabel): ?>
-                                <option value="<?= h($groupKey) ?>" <?= ($employee['group'] ?? '') === $groupKey ? 'selected' : '' ?>><?= h($groupLabel) ?></option>
-                              <?php endforeach; ?>
-                            </select>
-                            <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
-                          </form>
+                          <?php if ($canEdit): ?>
+                            <form method="post" class="inline-edit group-edit">
+                              <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                              <input type="hidden" name="action" value="edit_group">
+                              <input type="hidden" name="employee_id" value="<?= h($employee['id']) ?>">
+                              <select name="group" required aria-label="Group for <?= h($employee['name']) ?>">
+                                <?php foreach ($groups as $groupKey => $groupLabel): ?>
+                                  <option value="<?= h($groupKey) ?>" <?= ($employee['group'] ?? '') === $groupKey ? 'selected' : '' ?>><?= h($groupLabel) ?></option>
+                                <?php endforeach; ?>
+                              </select>
+                              <button class="btn btn-secondary edit-toggle" type="submit">Save</button>
+                            </form>
+                          <?php else: ?>
+                            <?= h($groups[$employee['group']] ?? $employee['group']) ?>
+                          <?php endif; ?>
                         </td>
                         <?php if (roster_group_has_title($key)): ?>
                           <td><?= h(employee_roster_title($employee) !== '' ? employee_roster_title($employee) : '—') ?></td>
                         <?php endif; ?>
                         <td>
-                          <?php if ((int) $employee['id'] === (int) $user['id']): ?>
+                          <?php if (!$canEdit): ?>
+                            <span class="muted">View only</span>
+                          <?php elseif ((int) $employee['id'] === (int) $user['id']): ?>
                             <span class="muted">You</span>
                           <?php else: ?>
                             <form method="post" class="remove-staff-form">
@@ -838,8 +1011,10 @@ render_header('Admin', 'admin', $user);
                 <th>Callsign</th>
                 <th>Group</th>
                 <th>Termination reason</th>
-                <th>Restore</th>
-                <th>Delete</th>
+                <?php if ($canEdit): ?>
+                  <th>Restore</th>
+                  <th>Delete</th>
+                <?php endif; ?>
               </tr>
             </thead>
             <tbody>
@@ -849,6 +1024,7 @@ render_header('Admin', 'admin', $user);
                   <td><?= h(employee_identifier($employee) !== '' ? employee_identifier($employee) : '—') ?></td>
                   <td><?= h($groups[$employee['group']] ?? $employee['group']) ?></td>
                   <td class="termination-reason"><?= h(format_termination_summary(employee_latest_termination($employee))) ?></td>
+                  <?php if ($canEdit): ?>
                   <td>
                     <form method="post">
                       <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
@@ -869,6 +1045,7 @@ render_header('Admin', 'admin', $user);
                       <button class="btn btn-secondary edit-toggle" type="submit">Delete</button>
                     </form>
                   </td>
+                  <?php endif; ?>
                 </tr>
               <?php endforeach; ?>
             </tbody>
@@ -878,7 +1055,7 @@ render_header('Admin', 'admin', $user);
 
       <section class="panel staff-notes" id="staff-notes">
         <h2>Staff notes and points</h2>
-        <p class="muted">Add disciplinary notes or any other roster note. Each note records who wrote it. Points can be positive or negative and are totaled for that person.</p>
+        <p class="muted"><?= $canEdit ? 'Add disciplinary notes or any other roster note. Each note records who wrote it. Points can be positive or negative and are totaled for that person.' : 'View disciplinary notes and points. Each note records who wrote it.' ?></p>
         <form method="get" class="staff-notes-picker">
           <input type="hidden" name="section" value="roster">
           <label>Staff member
@@ -902,6 +1079,7 @@ render_header('Admin', 'admin', $user);
             </div>
             <p class="staff-points">Points: <?= h((string) $selectedPoints) ?></p>
           </div>
+          <?php if ($canEdit): ?>
           <form method="post" class="form staff-note-form">
             <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
             <input type="hidden" name="action" value="add_staff_note">
@@ -914,6 +1092,7 @@ render_header('Admin', 'admin', $user);
             </label>
             <button class="btn btn-primary" type="submit">Add note</button>
           </form>
+          <?php endif; ?>
           <?php if (!$selectedNotes): ?>
             <p class="empty-note">No notes for this person yet.</p>
           <?php else: ?>
@@ -926,13 +1105,15 @@ render_header('Admin', 'admin', $user);
                     <span>Points: <?= h((string) $note['points']) ?></span>
                   </div>
                   <p><?= nl2br(h((string) $note['body'])) ?></p>
-                  <form method="post">
-                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="delete_staff_note">
-                    <input type="hidden" name="employee_id" value="<?= h((string) $notesEmployee['id']) ?>">
-                    <input type="hidden" name="note_id" value="<?= h((string) $note['id']) ?>">
-                    <button class="btn btn-secondary edit-toggle" type="submit">Delete note</button>
-                  </form>
+                  <?php if ($canEdit): ?>
+                    <form method="post">
+                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="delete_staff_note">
+                      <input type="hidden" name="employee_id" value="<?= h((string) $notesEmployee['id']) ?>">
+                      <input type="hidden" name="note_id" value="<?= h((string) $note['id']) ?>">
+                      <button class="btn btn-secondary edit-toggle" type="submit">Delete note</button>
+                    </form>
+                  <?php endif; ?>
                 </article>
               <?php endforeach; ?>
             </div>

@@ -47,6 +47,7 @@ function roster_groups(): array
         'cna_cadet' => 'CNA',
         'volunteer' => 'Volunteer',
         'spec_ops' => 'Spec Ops',
+        'medical_board' => 'Medical Board',
     ];
 }
 
@@ -147,6 +148,10 @@ function callsign_allowed_for_group(string $callsign, string $group): bool
         return (bool) preg_match('/^SO-\d+$/', $callsign);
     }
 
+    if ($group === 'medical_board') {
+        return (bool) preg_match('/^MB-\d+$/', $callsign);
+    }
+
     return true;
 }
 
@@ -163,6 +168,9 @@ function callsign_requirement_message(string $group): string
     }
     if ($group === 'spec_ops') {
         return 'Spec Ops callsigns are SO-1, SO-2, and so on.';
+    }
+    if ($group === 'medical_board') {
+        return 'Medical Board callsigns are MB-1, MB-2, and so on.';
     }
     return 'Enter a valid callsign for ' . $label . '.';
 }
@@ -207,7 +215,11 @@ function next_callsign_for_group(string $group, array $employees, ?int $ignoreEm
         return null;
     }
 
-    $prefix = $group === 'spec_ops' ? 'SO-' : '';
+    $prefix = match ($group) {
+        'spec_ops' => 'SO-',
+        'medical_board' => 'MB-',
+        default => '',
+    };
     if ($prefix === '') {
         return null;
     }
@@ -588,6 +600,9 @@ function employee_by_google(string $sub, string $email): ?array
 
 function claim_requires_approval(array $employee): bool
 {
+    if (($employee['group'] ?? '') === 'medical_board') {
+        return true;
+    }
     $number = callsign_er_number(employee_identifier($employee));
     return $number !== null && $number >= 1 && $number <= 8;
 }
@@ -802,6 +817,15 @@ function claim_roster_employee(int $employeeId, array $identity): array
             if (employee_is_claimed($employee)) {
                 throw new RuntimeException('That roster person is already claimed.');
             }
+            if (claim_needs_high_command_approval($employee)) {
+                $approval = roster_claim_request_for_employee($employeeId);
+                if ($approval === null
+                    || normalize_gmail((string) $approval['email']) !== $email
+                    || trim((string) $approval['google_sub']) !== $sub
+                ) {
+                    throw new RuntimeException('High Command has to approve this claim first.');
+                }
+            }
             $pending = roster_claim_request_for_employee($employeeId);
             if ($pending !== null
                 && normalize_gmail((string) $pending['email']) !== $email
@@ -886,28 +910,42 @@ function add_roster_employee(array $fields): array
     $group = (string) ($fields['group'] ?? '');
     $callsign = normalize_roster_callsign((string) ($fields['callsign'] ?? $fields['badge'] ?? ''));
 
-    if ($name === '' || $callsign === '') {
-        throw new RuntimeException('Enter a name and callsign.');
+    if ($name === '') {
+        throw new RuntimeException('Enter a name.');
     }
     if (!isset($groups[$group])) {
         throw new RuntimeException('Choose a roster group.');
     }
-    $title = roster_title_for_assignment($group, $callsign);
-    assert_callsign_for_group($callsign, $group);
-    $existing = employee_by_badge($callsign);
-    if ($existing) {
-        throw new RuntimeException('That callsign is already on file.');
+    if ($callsign !== '') {
+        assert_callsign_for_group($callsign, $group);
     }
 
     $created = [];
-    store_update('employees.json', static function (array $employees) use ($name, $group, $title, $callsign, &$created): array {
+    store_update('employees.json', static function (array $employees) use ($name, $group, $groups, $callsign, &$created): array {
+        $assigned = $callsign;
+        if ($assigned === '') {
+            $assigned = next_callsign_for_group($group, $employees);
+            if ($assigned === null) {
+                throw new RuntimeException('No open callsign is left in ' . ($groups[$group] ?? $group) . '.');
+            }
+        } else {
+            foreach ($employees as $employee) {
+                if (empty($employee['active'])) {
+                    continue;
+                }
+                if (normalize_roster_callsign(employee_identifier($employee)) === $assigned) {
+                    throw new RuntimeException('That callsign is already on file.');
+                }
+            }
+        }
+
         $created = [
             'id' => next_employee_id($employees),
-            'badge' => $callsign,
+            'badge' => $assigned,
             'name' => $name,
             'group' => $group,
-            'title' => $title,
-            'callsign' => $callsign,
+            'title' => roster_title_for_assignment($group, $assigned),
+            'callsign' => $assigned,
             'password_hash' => '',
             'active' => true,
             'is_fto' => false,
@@ -1185,6 +1223,7 @@ function delete_removed_roster_employee(int $employeeId): void
     });
     clear_roster_claim_requests_for_employee($employeeId);
     delete_staff_notes_for_employee($employeeId);
+    delete_eom_votes_for_employee($employeeId);
 }
 
 function staff_note_from_row(array $row): array
@@ -2073,6 +2112,26 @@ function employee_is_high_command(array $employee): bool
     return ($employee['group'] ?? '') === 'high_command';
 }
 
+function employee_is_medical_board(array $employee): bool
+{
+    return ($employee['group'] ?? '') === 'medical_board';
+}
+
+function employee_can_edit_portal(array $employee): bool
+{
+    return empty($employee['unclaimed']) && !employee_is_medical_board($employee);
+}
+
+function employee_can_view_admin(array $employee): bool
+{
+    return employee_is_command($employee) || employee_is_medical_board($employee);
+}
+
+function employee_can_view_psych(array $employee): bool
+{
+    return employee_is_psych_provider($employee) || employee_is_medical_board($employee);
+}
+
 function employee_is_fto(array $employee): bool
 {
     return !empty($employee['is_fto']);
@@ -2419,4 +2478,236 @@ function seed_psych(): array
         'notes' => [],
         'appointments' => [],
     ];
+}
+
+function current_month_key(): string
+{
+    return (new DateTimeImmutable('now'))->format('Y-m');
+}
+
+function previous_month_key(?string $monthKey = null): string
+{
+    $monthKey = $monthKey ?: current_month_key();
+    $date = DateTimeImmutable::createFromFormat('Y-m-d', $monthKey . '-01') ?: new DateTimeImmutable('first day of this month');
+    return $date->modify('-1 month')->format('Y-m');
+}
+
+function format_month_label(string $monthKey): string
+{
+    $date = DateTimeImmutable::createFromFormat('Y-m-d', $monthKey . '-01');
+    return $date ? $date->format('F Y') : $monthKey;
+}
+
+function meeting_note_from_row(array $row): array
+{
+    return [
+        'id' => (int) $row['id'],
+        'month_key' => (string) $row['month_key'],
+        'title' => (string) $row['title'],
+        'body' => (string) $row['body'],
+        'author_id' => (int) $row['author_id'],
+        'author_name' => (string) $row['author_name'],
+        'author_callsign' => (string) $row['author_callsign'],
+        'created_at' => (string) $row['created_at'],
+        'updated_at' => (string) $row['updated_at'],
+    ];
+}
+
+function meeting_notes_all(?string $monthKey = null): array
+{
+    if ($monthKey !== null && $monthKey !== '') {
+        $stmt = db()->prepare('SELECT * FROM meeting_notes WHERE month_key = ? ORDER BY created_at DESC, id DESC');
+        $stmt->execute([$monthKey]);
+        $rows = $stmt->fetchAll();
+    } else {
+        $rows = db()->query('SELECT * FROM meeting_notes ORDER BY month_key DESC, created_at DESC, id DESC')->fetchAll();
+    }
+    return array_map('meeting_note_from_row', $rows);
+}
+
+function meeting_note_by_id(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM meeting_notes WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ? meeting_note_from_row($row) : null;
+}
+
+function meeting_note_months(): array
+{
+    $months = db()->query('SELECT DISTINCT month_key FROM meeting_notes ORDER BY month_key DESC')->fetchAll(PDO::FETCH_COLUMN);
+    return array_values(array_map('strval', $months));
+}
+
+function save_meeting_note(array $fields, array $author, ?int $noteId = null): array
+{
+    $monthKey = trim((string) ($fields['month_key'] ?? ''));
+    $title = trim((string) ($fields['title'] ?? ''));
+    $body = trim((string) ($fields['body'] ?? ''));
+    if (!preg_match('/^\d{4}-\d{2}$/', $monthKey)) {
+        throw new RuntimeException('Choose a valid meeting month.');
+    }
+    if ($title === '') {
+        throw new RuntimeException('Enter a meeting title.');
+    }
+    if (mb_strlen($title) > 190) {
+        throw new RuntimeException('Keep the meeting title under 190 characters.');
+    }
+    if ($body === '') {
+        throw new RuntimeException('Enter the meeting notes.');
+    }
+    if (mb_strlen($body) > 20000) {
+        throw new RuntimeException('Keep the meeting notes under 20,000 characters.');
+    }
+
+    $now = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+    if ($noteId === null) {
+        $stmt = db()->prepare(
+            'INSERT INTO meeting_notes (month_key, title, body, author_id, author_name, author_callsign, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $monthKey,
+            $title,
+            $body,
+            (int) $author['id'],
+            (string) $author['name'],
+            employee_identifier($author),
+            $now,
+            $now,
+        ]);
+        $noteId = (int) db()->lastInsertId();
+    } else {
+        if (meeting_note_by_id($noteId) === null) {
+            throw new RuntimeException('That meeting note could not be found.');
+        }
+        $stmt = db()->prepare(
+            'UPDATE meeting_notes
+             SET month_key = ?, title = ?, body = ?, updated_at = ?
+             WHERE id = ?'
+        );
+        $stmt->execute([$monthKey, $title, $body, $now, $noteId]);
+    }
+
+    $saved = meeting_note_by_id($noteId);
+    if ($saved === null) {
+        throw new RuntimeException('The meeting note could not be saved.');
+    }
+    return $saved;
+}
+
+function delete_meeting_note(int $noteId): void
+{
+    if (meeting_note_by_id($noteId) === null) {
+        throw new RuntimeException('That meeting note could not be found.');
+    }
+    $stmt = db()->prepare('DELETE FROM meeting_notes WHERE id = ?');
+    $stmt->execute([$noteId]);
+}
+
+function employee_can_vote_eom(array $employee): bool
+{
+    return !empty($employee['active']) && empty($employee['unclaimed']) && !employee_is_medical_board($employee);
+}
+
+function eom_candidates_for_voter(int $voterId): array
+{
+    $candidates = array_values(array_filter(
+        employees_active(),
+        static fn(array $employee): bool => (int) $employee['id'] !== $voterId && !employee_is_medical_board($employee)
+    ));
+    usort($candidates, static fn(array $a, array $b): int => strnatcasecmp(employee_identifier($a), employee_identifier($b)));
+    return $candidates;
+}
+
+function eom_vote_for_voter(int $voterId, string $monthKey): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM eom_votes WHERE voter_id = ? AND month_key = ?');
+    $stmt->execute([$voterId, $monthKey]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return null;
+    }
+    return [
+        'id' => (int) $row['id'],
+        'month_key' => (string) $row['month_key'],
+        'voter_id' => (int) $row['voter_id'],
+        'candidate_id' => (int) $row['candidate_id'],
+        'created_at' => (string) $row['created_at'],
+    ];
+}
+
+function cast_eom_vote(array $voter, int $candidateId, ?string $monthKey = null): array
+{
+    $monthKey = $monthKey ?: current_month_key();
+    if (!employee_can_vote_eom($voter)) {
+        throw new RuntimeException('Medical Board can view Employee of the Month, but cannot vote.');
+    }
+    if ($candidateId === (int) $voter['id']) {
+        throw new RuntimeException('You cannot vote for yourself.');
+    }
+    if (eom_vote_for_voter((int) $voter['id'], $monthKey) !== null) {
+        throw new RuntimeException('You already voted for Employee of the Month this month.');
+    }
+    $candidate = employee_by_id($candidateId);
+    if ($candidate === null || empty($candidate['active']) || employee_is_medical_board($candidate)) {
+        throw new RuntimeException('Choose an active SAMC staff member.');
+    }
+
+    try {
+        $stmt = db()->prepare(
+            'INSERT INTO eom_votes (month_key, voter_id, candidate_id, created_at) VALUES (?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $monthKey,
+            (int) $voter['id'],
+            $candidateId,
+            (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+        ]);
+    } catch (PDOException $exception) {
+        throw new RuntimeException('You already voted for Employee of the Month this month.');
+    }
+
+    $vote = eom_vote_for_voter((int) $voter['id'], $monthKey);
+    if ($vote === null) {
+        throw new RuntimeException('The vote could not be saved.');
+    }
+    return $vote;
+}
+
+function eom_results_for_month(string $monthKey): array
+{
+    $stmt = db()->prepare(
+        'SELECT candidate_id, COUNT(*) AS votes
+         FROM eom_votes
+         WHERE month_key = ?
+         GROUP BY candidate_id
+         ORDER BY votes DESC, candidate_id ASC'
+    );
+    $stmt->execute([$monthKey]);
+    $rows = $stmt->fetchAll();
+    if (!$rows) {
+        return [];
+    }
+    $top = (int) $rows[0]['votes'];
+    $winners = [];
+    foreach ($rows as $row) {
+        if ((int) $row['votes'] !== $top) {
+            break;
+        }
+        $employee = employee_by_id((int) $row['candidate_id']);
+        $winners[] = [
+            'employee_id' => (int) $row['candidate_id'],
+            'name' => $employee['name'] ?? 'Former staff',
+            'callsign' => $employee ? employee_identifier($employee) : '',
+            'votes' => (int) $row['votes'],
+        ];
+    }
+    return $winners;
+}
+
+function delete_eom_votes_for_employee(int $employeeId): void
+{
+    $stmt = db()->prepare('DELETE FROM eom_votes WHERE voter_id = ? OR candidate_id = ?');
+    $stmt->execute([$employeeId, $employeeId]);
 }

@@ -22,6 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     try {
+        reject_view_only_write($user);
         if ($action !== 'signoff') {
             throw new RuntimeException('Unknown action.');
         }

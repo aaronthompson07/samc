@@ -9,6 +9,7 @@ $error = '';
 $report = '';
 $corrected = '';
 $configured = ai_configured();
+$canEdit = employee_can_edit_portal($user);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
@@ -16,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $report = trim((string) ($_POST['report'] ?? ''));
 
     try {
+        reject_view_only_write($user);
         if ($action === 'fix_report') {
             $corrected = gemini_fix_report($report);
             $flash = 'Report corrected.';
@@ -53,6 +55,7 @@ render_header('Reports', 'reports', $user);
       </div>
     <?php endif; ?>
 
+    <?php if ($canEdit): ?>
     <form class="panel form" method="post">
       <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
       <input type="hidden" name="action" value="fix_report">
@@ -61,6 +64,12 @@ render_header('Reports', 'reports', $user);
       </label>
       <button class="btn btn-primary" type="submit">Fix report</button>
     </form>
+    <?php else: ?>
+      <div class="panel">
+        <h2>View only</h2>
+        <p class="muted">Medical Board can open Reports. Running a correction is limited to SAMC staff.</p>
+      </div>
+    <?php endif; ?>
 
     <?php if ($corrected !== ''): ?>
       <div class="report-results">

@@ -23,6 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     try {
+        reject_view_only_write($user);
         if ((int) ($patient['provider_id'] ?? 0) === 0 && $action !== 'claim_patient') {
             throw new RuntimeException('Take this patient onto your list before updating the chart.');
         }
@@ -76,7 +77,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $notes = psych_notes_for_patient($patientId);
 $appointments = psych_appointments_for_patient($patientId);
-$assigned = (int) ($patient['provider_id'] ?? 0) === (int) $user['id'];
+$viewOnly = employee_is_medical_board($user);
+$assigned = $viewOnly || (int) ($patient['provider_id'] ?? 0) === (int) $user['id'];
 
 render_header('Psych chart', 'psych', $user);
 ?>
@@ -84,7 +86,7 @@ render_header('Psych chart', 'psych', $user);
   <div class="wrap">
     <p class="eyebrow">Patient chart</p>
     <h1><?= h($patient['name']) ?></h1>
-    <p class="lead">Login <?= h($patient['username']) ?>. Write notes, record conditions, and keep appointments on this chart.</p>
+    <p class="lead">Login <?= h($patient['username']) ?>. <?= $viewOnly ? 'Medical Board can view this chart. Notes, conditions, and appointments cannot be changed here.' : 'Write notes, record conditions, and keep appointments on this chart.' ?></p>
     <div class="hero-actions">
       <a class="btn btn-secondary" href="psych.php">Back to patients</a>
       <a class="btn btn-secondary" href="psych-calendar.php">Psych calendar</a>
@@ -118,16 +120,19 @@ render_header('Psych chart', 'psych', $user);
               <?php foreach ($patient['conditions'] as $condition): ?>
                 <div class="psych-condition">
                   <strong><?= h($condition['name'] ?? '') ?></strong>
-                  <form method="post">
-                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="remove_condition">
-                    <input type="hidden" name="condition_id" value="<?= h($condition['id'] ?? '') ?>">
-                    <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
-                  </form>
+                  <?php if (!$viewOnly): ?>
+                    <form method="post">
+                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="remove_condition">
+                      <input type="hidden" name="condition_id" value="<?= h($condition['id'] ?? '') ?>">
+                      <button class="btn btn-secondary edit-toggle" type="submit">Remove</button>
+                    </form>
+                  <?php endif; ?>
                 </div>
               <?php endforeach; ?>
             </div>
           <?php endif; ?>
+          <?php if (!$viewOnly): ?>
           <form class="form psych-inline-form" method="post">
             <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
             <input type="hidden" name="action" value="add_condition">
@@ -136,8 +141,10 @@ render_header('Psych chart', 'psych', $user);
             </label>
             <button class="btn btn-primary" type="submit">Save condition</button>
           </form>
+          <?php endif; ?>
         </div>
 
+        <?php if (!$viewOnly): ?>
         <form class="panel form" method="post">
           <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
           <input type="hidden" name="action" value="add_appointment">
@@ -155,6 +162,7 @@ render_header('Psych chart', 'psych', $user);
           </label>
           <button class="btn btn-primary" type="submit">Schedule appointment</button>
         </form>
+        <?php endif; ?>
 
         <div class="panel">
           <h2>Appointments</h2>
@@ -173,6 +181,7 @@ render_header('Psych chart', 'psych', $user);
                   <?php if (!empty($appointment['details'])): ?>
                     <p><?= h($appointment['details']) ?></p>
                   <?php endif; ?>
+                  <?php if (!$viewOnly): ?>
                   <div class="hero-actions">
                     <?php if (($appointment['status'] ?? '') === 'requested'): ?>
                       <form method="post">
@@ -202,12 +211,14 @@ render_header('Psych chart', 'psych', $user);
                       </form>
                     <?php endif; ?>
                   </div>
+                  <?php endif; ?>
                 </article>
               <?php endforeach; ?>
             </div>
           <?php endif; ?>
         </div>
 
+        <?php if (!$viewOnly): ?>
         <form class="panel form" method="post">
           <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
           <input type="hidden" name="action" value="add_note">
@@ -221,6 +232,7 @@ render_header('Psych chart', 'psych', $user);
           </label>
           <button class="btn btn-primary" type="submit">Save note</button>
         </form>
+        <?php endif; ?>
 
         <div class="panel psych-notes-panel">
           <h2>Chart notes</h2>
@@ -247,15 +259,17 @@ render_header('Psych chart', 'psych', $user);
                       <span class="duty-pill <?= $visibleToPatient ? 'on' : 'off' ?>">
                         <?= $visibleToPatient ? 'Patient can see this' : 'Chart only' ?>
                       </span>
-                      <form method="post">
-                        <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
-                        <input type="hidden" name="action" value="set_note_visibility">
-                        <input type="hidden" name="note_id" value="<?= h($note['id'] ?? '') ?>">
-                        <input type="hidden" name="visible_to_patient" value="<?= $visibleToPatient ? '0' : '1' ?>">
-                        <button class="btn btn-secondary edit-toggle" type="submit">
-                          <?= $visibleToPatient ? 'Hide from patient' : 'Share with patient' ?>
-                        </button>
-                      </form>
+                      <?php if (!$viewOnly): ?>
+                        <form method="post">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="set_note_visibility">
+                          <input type="hidden" name="note_id" value="<?= h($note['id'] ?? '') ?>">
+                          <input type="hidden" name="visible_to_patient" value="<?= $visibleToPatient ? '0' : '1' ?>">
+                          <button class="btn btn-secondary edit-toggle" type="submit">
+                            <?= $visibleToPatient ? 'Hide from patient' : 'Share with patient' ?>
+                          </button>
+                        </form>
+                      <?php endif; ?>
                     </div>
                   <?php endif; ?>
                 </article>

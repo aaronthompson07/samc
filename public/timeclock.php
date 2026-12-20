@@ -18,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     try {
+        reject_view_only_write($user);
         if ($action === 'clock_in') {
             if (open_punch($employeeId)) {
                 throw new RuntimeException('You are already clocked in.');
@@ -161,6 +162,7 @@ render_header('Timeclock', 'timeclock', $user);
       <?php endif; ?>
       <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
       <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
+      <?php if (employee_can_edit_portal($user)): ?>
       <form method="post" class="hero-actions">
         <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
         <?php if ($open): ?>
@@ -171,8 +173,12 @@ render_header('Timeclock', 'timeclock', $user);
           <button class="btn btn-primary" type="submit">Clock in</button>
         <?php endif; ?>
       </form>
+      <?php else: ?>
+        <p class="muted">Medical Board can view timeclock records. Staff hours are in the Admin hours report.</p>
+      <?php endif; ?>
     </div>
 
+    <?php if (employee_can_edit_portal($user)): ?>
     <form class="panel form" method="post">
       <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
       <input type="hidden" name="action" value="add">
@@ -189,6 +195,7 @@ render_header('Timeclock', 'timeclock', $user);
       </label>
       <button class="btn btn-secondary" type="submit">Add punch</button>
     </form>
+    <?php endif; ?>
   </div>
 
   <div class="wrap">
@@ -247,7 +254,11 @@ render_header('Timeclock', 'timeclock', $user);
                   <?php endif; ?>
                 </td>
                 <td>
-                  <button class="btn btn-secondary edit-toggle" type="button" data-edit-row="edit-<?= h($entry['id']) ?>">Edit</button>
+                  <?php if (employee_can_edit_portal($user)): ?>
+                    <button class="btn btn-secondary edit-toggle" type="button" data-edit-row="edit-<?= h($entry['id']) ?>">Edit</button>
+                  <?php else: ?>
+                    <span class="muted">View only</span>
+                  <?php endif; ?>
                 </td>
               </tr>
               <tr class="edit-row" id="edit-<?= h($entry['id']) ?>" hidden>

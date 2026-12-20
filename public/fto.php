@@ -14,6 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     try {
+        reject_view_only_write($user);
         if ($action === 'apply') {
             $track = (string) ($_POST['track'] ?? '');
             $statement = trim((string) ($_POST['statement'] ?? ''));
@@ -72,6 +73,7 @@ render_header('FTO', 'fto', $user);
 
 <section class="section">
   <div class="wrap fto-top">
+    <?php if (employee_can_edit_portal($user)): ?>
     <form class="panel form" method="post">
       <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
       <input type="hidden" name="action" value="apply">
@@ -91,6 +93,14 @@ render_header('FTO', 'fto', $user);
       </label>
       <button class="btn btn-primary" type="submit">Submit application</button>
     </form>
+    <?php else: ?>
+    <div class="panel">
+      <h2>View only</h2>
+      <p class="muted">Medical Board can review FTO applications and checklists. Applications and sign-offs stay with SAMC staff.</p>
+      <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
+      <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
+    </div>
+    <?php endif; ?>
 
     <div class="panel">
       <h2>Your training</h2>

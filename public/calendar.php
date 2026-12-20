@@ -29,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     try {
+        reject_view_only_write($user);
         if (!$isCommand) {
             throw new RuntimeException('Only High Command can change the calendar.');
         }

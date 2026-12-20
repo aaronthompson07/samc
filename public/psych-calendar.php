@@ -21,7 +21,9 @@ if ($selectedDay === '' && $monthKey === date('Y-m')) {
     $selectedDay = date('Y-m-d');
 }
 
-$monthAppointments = psych_appointments_for_month((int) $user['id'], $monthKey);
+$monthAppointments = employee_is_medical_board($user)
+    ? psych_all_appointments_for_month($monthKey)
+    : psych_appointments_for_month((int) $user['id'], $monthKey);
 $appointmentsByDate = [];
 foreach ($monthAppointments as $appointment) {
     $appointmentsByDate[(string) ($appointment['date'] ?? '')][] = $appointment;

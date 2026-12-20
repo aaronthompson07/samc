@@ -118,7 +118,7 @@ function require_patient(): array
 function require_psych_staff(): array
 {
     $user = require_login();
-    if (!employee_is_psych_provider($user)) {
+    if (!employee_can_view_psych($user)) {
         header('Location: dashboard.php');
         exit;
     }
@@ -133,6 +133,23 @@ function require_command(): array
         exit;
     }
     return $user;
+}
+
+function require_admin_view(): array
+{
+    $user = require_login();
+    if (!employee_can_view_admin($user)) {
+        header('Location: dashboard.php');
+        exit;
+    }
+    return $user;
+}
+
+function reject_view_only_write(array $user): void
+{
+    if (!employee_can_edit_portal($user)) {
+        throw new RuntimeException('Medical Board can view the portal, but cannot change anything.');
+    }
 }
 
 function complete_staff_google_login(array $identity): void

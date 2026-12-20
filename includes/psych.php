@@ -192,7 +192,13 @@ function psych_next_id(array $rows): int
 
 function psych_staff_can_view_patient(array $staff, array $patient): bool
 {
-    if (!employee_is_psych_provider($staff) || empty($patient['active'])) {
+    if (empty($patient['active'])) {
+        return false;
+    }
+    if (employee_is_medical_board($staff)) {
+        return true;
+    }
+    if (!employee_is_psych_provider($staff)) {
         return false;
     }
     $providerId = (int) ($patient['provider_id'] ?? 0);
@@ -282,6 +288,26 @@ function psych_appointments_for_month(int $providerId, string $monthKey): array
 {
     return array_values(array_filter(
         psych_appointments_for_provider($providerId),
+        static fn(array $appointment): bool => str_starts_with((string) ($appointment['date'] ?? ''), $monthKey)
+    ));
+}
+
+function psych_all_appointments(): array
+{
+    $appointments = psych_data()['appointments'];
+    usort($appointments, static function (array $a, array $b): int {
+        return strcmp(
+            (string) ($a['date'] ?? '') . ' ' . (string) ($a['start'] ?? ''),
+            (string) ($b['date'] ?? '') . ' ' . (string) ($b['start'] ?? '')
+        );
+    });
+    return $appointments;
+}
+
+function psych_all_appointments_for_month(string $monthKey): array
+{
+    return array_values(array_filter(
+        psych_all_appointments(),
         static fn(array $appointment): bool => str_starts_with((string) ($appointment['date'] ?? ''), $monthKey)
     ));
 }

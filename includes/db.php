@@ -238,6 +238,32 @@ function db_install(): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS meeting_notes (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            month_key CHAR(7) NOT NULL,
+            title VARCHAR(190) NOT NULL,
+            body TEXT NOT NULL,
+            author_id INT UNSIGNED NOT NULL,
+            author_name VARCHAR(160) NOT NULL,
+            author_callsign VARCHAR(32) NOT NULL DEFAULT "",
+            created_at VARCHAR(32) NOT NULL,
+            updated_at VARCHAR(32) NOT NULL,
+            INDEX (month_key)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS eom_votes (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            month_key CHAR(7) NOT NULL,
+            voter_id INT UNSIGNED NOT NULL,
+            candidate_id INT UNSIGNED NOT NULL,
+            created_at VARCHAR(32) NOT NULL,
+            UNIQUE KEY voter_month (voter_id, month_key),
+            INDEX (month_key),
+            INDEX (candidate_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
         'CREATE TABLE IF NOT EXISTS psych_appointments (
             id VARCHAR(40) NOT NULL PRIMARY KEY,
             patient_id INT UNSIGNED NOT NULL,
