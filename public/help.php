@@ -253,7 +253,7 @@ if ($isPatient) {
             <h2>Payouts</h2>
             <ul>
               <li>Payouts shows your bonus for the selected month, including hours, PT, and Employee of the Month, even when the bonus is $0.</li>
-              <li>The page also lists your submitted commissions and whether each bonus or commission is paid or unpaid.</li>
+              <li>The page lists commissions submitted or paid in the selected month, and whether each bonus or commission is paid or unpaid. It does not keep a running total of every past commission.</li>
               <li>Use Previous month and Next month to review an earlier payout.</li>
             </ul>
           </article>

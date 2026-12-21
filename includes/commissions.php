@@ -595,6 +595,19 @@ function commission_submissions_all(?int $employeeId = null): array
     return $submissions;
 }
 
+function commission_submissions_for_month(int $employeeId, string $monthKey): array
+{
+    $submissions = [];
+    foreach (commission_submissions_all($employeeId) as $submission) {
+        $submittedThisMonth = str_starts_with((string) ($submission['submitted_at'] ?? ''), $monthKey);
+        $paidThisMonth = !empty($submission['paid_at']) && str_starts_with((string) $submission['paid_at'], $monthKey);
+        if ($submittedThisMonth || $paidThisMonth) {
+            $submissions[] = $submission;
+        }
+    }
+    return $submissions;
+}
+
 function commission_draft_totals(array $receipts): array
 {
     $sales = 0;

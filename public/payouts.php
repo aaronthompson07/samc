@@ -10,13 +10,13 @@ $monthKey = $monthDate->format('Y-m');
 $prevMonth = $monthDate->modify('-1 month')->format('Y-m');
 $nextMonth = $monthDate->modify('+1 month')->format('Y-m');
 $bonus = employee_bonus_summary($employeeId, $monthKey);
-$submissions = commission_submissions_all($employeeId);
+$submissions = commission_submissions_for_month($employeeId, $monthKey);
 $unpaidCommission = 0;
 $paidCommission = 0;
 foreach ($submissions as $submission) {
-    if (!empty($submission['paid'])) {
+    if (!empty($submission['paid']) && !empty($submission['paid_at']) && str_starts_with((string) $submission['paid_at'], $monthKey)) {
         $paidCommission += (int) $submission['earned_cents'];
-    } else {
+    } elseif (empty($submission['paid']) && str_starts_with((string) $submission['submitted_at'], $monthKey)) {
         $unpaidCommission += (int) $submission['earned_cents'];
     }
 }
@@ -48,8 +48,8 @@ render_header('Payouts', 'payouts', $user);
     <div class="stat-row compact four">
       <div class="stat"><strong><?= h(format_bonus_amount((int) $bonus['bonus'])) ?></strong><span>Bonus this month</span></div>
       <div class="stat"><strong><?= (int) $bonus['bonus'] > 0 ? (!empty($bonus['paid']) ? 'Paid' : 'Unpaid') : 'None due' ?></strong><span>Bonus status</span></div>
-      <div class="stat"><strong><?= h(format_commission_money($unpaidCommission)) ?></strong><span>Unpaid commission</span></div>
-      <div class="stat"><strong><?= h(format_commission_money($paidCommission)) ?></strong><span>Paid commission</span></div>
+      <div class="stat"><strong><?= h(format_commission_money($unpaidCommission)) ?></strong><span>Unpaid this month</span></div>
+      <div class="stat"><strong><?= h(format_commission_money($paidCommission)) ?></strong><span>Paid this month</span></div>
     </div>
 
     <div class="panel payout-panel">
@@ -96,12 +96,12 @@ render_header('Payouts', 'payouts', $user);
     <div class="section-head">
       <div>
         <p class="eyebrow">Commissions</p>
-        <h2>Submitted batches</h2>
+        <h2>Submitted or paid this month</h2>
       </div>
       <a class="btn btn-secondary" href="commissions.php">Open commissions</a>
     </div>
     <?php if (!$submissions): ?>
-      <p class="empty-note">No commissions have been submitted yet.</p>
+      <p class="empty-note">No commissions were submitted or paid this month.</p>
     <?php else: ?>
       <div class="table-wrap">
         <table class="punch-table">
