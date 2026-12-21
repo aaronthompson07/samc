@@ -78,7 +78,7 @@ render_header('Cert Request', 'cert-request', $user);
   <div class="wrap">
     <p class="eyebrow">Certifications</p>
     <h1>Cert Request</h1>
-    <p class="lead">Apply for FTO, Surgeon, Psych, Mountain Rescue, Dive Certification, or Flight Certification. After you submit, a current FTO signs off each required demonstration.</p>
+    <p class="lead">Apply for FTO, Surgeon, Psych, Mountain Rescue, Dive Certification, Flight Certification, or Lemon. New CNA staff are registered for Lemon automatically. After you submit, a current FTO signs off each required demonstration.</p>
   </div>
 </section>
 

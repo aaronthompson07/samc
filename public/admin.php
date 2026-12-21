@@ -293,6 +293,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'callsign' => (string) ($_POST['callsign'] ?? ''),
             ]);
             $flash = (string) $created['name'] . ' was added to the roster as ' . employee_identifier($created) . '.';
+            if (($created['group'] ?? '') === 'cna_cadet' && fto_active_application((int) $created['id'], 'lemon')) {
+                $flash .= ' A Lemon certification request was opened for FTO sign-off.';
+            }
             audit_log('Added staff', 'Added ' . audit_staff_label($created) . ' to the roster.');
             $priorMatches = roster_removed_name_matches($addedName);
             if ($priorMatches) {
@@ -322,6 +325,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flash = $target['name'] . ' is already in ' . ($groups[$group] ?? $group) . '.';
             } else {
                 $flash = $target['name'] . ' moved to ' . ($groups[$group] ?? $group) . ' and was given callsign ' . employee_identifier($updated) . '.';
+                if ($group === 'cna_cadet' && fto_active_application($employeeId, 'lemon')) {
+                    $flash .= ' A Lemon certification request was opened for FTO sign-off.';
+                }
             }
             audit_log('Updated roster group', $flash);
             $section = 'roster';
@@ -1981,7 +1987,7 @@ render_header('Admin', 'admin', $user, $section);
             </select>
           </label>
         </div>
-        <p class="muted">Enter a name and group. Leave the callsign blank to give them the next open callsign for that group. New staff stay unclaimed until they sign in with Google and claim this roster person. ER-1 through ER-8 and Medical Board claims wait for High Command approval.</p>
+        <p class="muted">Enter a name and group. Leave the callsign blank to give them the next open callsign for that group. New staff stay unclaimed until they sign in with Google and claim this roster person. Adding someone to CNA also opens a Lemon certification request. ER-1 through ER-8 and Medical Board claims wait for High Command approval.</p>
         <button class="btn btn-primary" type="submit">Add to roster</button>
       </form>
       <?php endif; ?>

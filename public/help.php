@@ -128,7 +128,7 @@ if ($isPatient) {
             <ul>
               <li>The roster is grouped by rank, from High Command through Volunteer, plus Spec Ops and Medical Board.</li>
               <li>Each person shows their callsign, name, and certifications. Callsign and hours stay at the bottom of the card. Use the group chips to jump down the page.</li>
-              <li>FTO, Psych, and Surgeon sit on the first certification line. Mountain, Dive, and Flight sit on the next line.</li>
+              <li>FTO, Psych, and Surgeon sit on the first certification line. Mountain, Dive, Flight, and Lemon sit on the next line.</li>
               <li>If someone is on an approved LOA, the roster hides their callsign and hours and shows LOA in the top right of the card.</li>
             </ul>
           </article>
@@ -193,7 +193,8 @@ if ($isPatient) {
           <article class="panel" id="cert-request">
             <h2>Cert Request</h2>
             <ul>
-              <li>Apply for FTO, Surgeon, Psych, Mountain Rescue, Dive Certification, or Flight Certification.</li>
+              <li>Apply for FTO, Surgeon, Psych, Mountain Rescue, Dive Certification, Flight Certification, or Lemon.</li>
+              <li>When someone is added to CNA, or moved into CNA, a Lemon certification request is opened automatically.</li>
               <li>Write at least 20 characters explaining why you are applying. You can only have one open request per track.</li>
               <li>After you submit, a current FTO signs off each required demonstration.</li>
               <li>You can withdraw an open request from Cert Request or the checklist. Confirm the withdrawal first.</li>
@@ -255,7 +256,7 @@ if ($isPatient) {
               <h2>Admin</h2>
               <ul>
                 <li>Admin is for High Command and Medical Board. The Admin menu number is unpaid bonuses, unpaid commissions, and pending LOA requests.</li>
-                <li>Track tasks holds the FTO and certification checklists.</li>
+                <li>Track tasks holds the FTO and certification checklists, including Lemon.</li>
                 <li>Hours report shows monthly hours and prime time hours by group. Open a name to review punches. High Command can edit a punch with a reason.</li>
                 <li>Monthly bonuses lists staff who earned a bonus. High Command marks each bonus paid or unpaid.</li>
                 <li>Bonus scales sets hours and PT payouts, the Employee of the Month amount, and the minimum hours required for any bonus.</li>

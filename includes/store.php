@@ -964,6 +964,10 @@ function add_roster_employee(array $fields): array
         return $employees;
     });
 
+    if (($created['group'] ?? '') === 'cna_cadet') {
+        ensure_lemon_cert_request((int) $created['id']);
+    }
+
     return $created;
 }
 
@@ -1045,6 +1049,10 @@ function update_roster_group(int $employeeId, string $group): void
 
     if (!$found) {
         throw new RuntimeException('That staff member could not be found.');
+    }
+
+    if ($group === 'cna_cadet') {
+        ensure_lemon_cert_request($employeeId);
     }
 }
 
@@ -2146,6 +2154,7 @@ function fto_tracks(): array
         'mountain_rescue' => 'Mountain Rescue',
         'dive' => 'Dive Certification',
         'flight' => 'Flight Certification',
+        'lemon' => 'Lemon',
     ];
 }
 
@@ -2199,6 +2208,14 @@ function seed_track_tasks(): array
             'radio' => 'Communicate with the flight crew',
             'handoff' => 'Complete the landing handoff',
             'record' => 'Write the flight medical record',
+        ],
+        'lemon' => [
+            'vitals' => 'Record a full set of patient vitals',
+            'assist' => 'Assist a provider during patient care',
+            'transport' => 'Prepare a patient for transport',
+            'infection' => 'Demonstrate infection control',
+            'radio' => 'Use radio procedure on a live watch',
+            'document' => 'Complete the Lemon care notes',
         ],
     ];
 }
@@ -2488,13 +2505,14 @@ function roster_certification_label(string $track, string $label): string
         'mountain_rescue' => 'Mountain',
         'dive' => 'Dive',
         'flight' => 'Flight',
+        'lemon' => 'Lemon',
         default => $label,
     };
 }
 
 function roster_certification_is_specialty(string $track): bool
 {
-    return in_array($track, ['mountain_rescue', 'dive', 'flight'], true);
+    return in_array($track, ['mountain_rescue', 'dive', 'flight', 'lemon'], true);
 }
 
 function roster_certification_chip_class(string $track): string
@@ -2502,7 +2520,7 @@ function roster_certification_chip_class(string $track): string
     return match ($track) {
         'surgeon' => ' surgeon',
         'psych' => ' psych',
-        'mountain_rescue', 'dive', 'flight' => ' specialty',
+        'mountain_rescue', 'dive', 'flight', 'lemon' => ' specialty',
         default => '',
     };
 }
@@ -2510,7 +2528,7 @@ function roster_certification_chip_class(string $track): string
 function roster_certification_rows(array $certs): array
 {
     $primaryOrder = ['fto', 'psych', 'surgeon'];
-    $specialtyOrder = ['mountain_rescue', 'dive', 'flight'];
+    $specialtyOrder = ['mountain_rescue', 'dive', 'flight', 'lemon'];
     $rows = [[], []];
     foreach ($primaryOrder as $track) {
         if (isset($certs[$track])) {
@@ -2523,6 +2541,43 @@ function roster_certification_rows(array $certs): array
         }
     }
     return $rows;
+}
+
+function ensure_lemon_cert_request(int $employeeId): ?array
+{
+    $employee = employee_by_id($employeeId);
+    if ($employee === null || empty($employee['active']) || ($employee['group'] ?? '') !== 'cna_cadet') {
+        return null;
+    }
+    if (employee_has_certification($employee, 'lemon') || fto_active_application($employeeId, 'lemon')) {
+        return fto_active_application($employeeId, 'lemon');
+    }
+
+    $created = null;
+    store_update('fto.json', static function (array $applications) use ($employeeId, &$created): array {
+        foreach ($applications as $application) {
+            if ((int) ($application['employee_id'] ?? 0) !== $employeeId) {
+                continue;
+            }
+            if (($application['track'] ?? '') === 'lemon' && ($application['status'] ?? '') !== 'withdrawn') {
+                return $applications;
+            }
+        }
+        $created = [
+            'id' => 'app_' . bin2hex(random_bytes(6)),
+            'employee_id' => $employeeId,
+            'track' => 'lemon',
+            'statement' => 'Automatically registered for Lemon certification after being added to CNA.',
+            'submitted_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+            'status' => 'in_training',
+            'signoffs' => [],
+            'notes' => [],
+        ];
+        $applications[] = $created;
+        return $applications;
+    });
+
+    return $created;
 }
 
 function employee_has_certification(array $employee, string $track): bool

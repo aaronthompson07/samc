@@ -46,5 +46,13 @@
         "session": "Conduct a supervised psych session",
         "notes": "Write a provider note the chart can keep",
         "privacy": "Demonstrate psych confidentiality standards"
+    },
+    "lemon": {
+        "vitals": "Record a full set of patient vitals",
+        "assist": "Assist a provider during patient care",
+        "transport": "Prepare a patient for transport",
+        "infection": "Demonstrate infection control",
+        "radio": "Use radio procedure on a live watch",
+        "document": "Complete the Lemon care notes"
     }
 }

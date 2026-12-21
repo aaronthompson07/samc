@@ -37,6 +37,7 @@ function changelog_history(): array
         ['1.0.30', '2026-12-20', 'FTO notes and submission removal', 'Allowed FTOs and High Command to add training notes without signing off, and to withdraw or remove FTO submissions.'],
         ['1.0.31', '2026-12-20', 'Leave of absence', 'Added staff LOA requests with start date, end date, and reason, High Command approval, and duty limits while an approved LOA is active.'],
         ['1.0.32', '2026-12-20', 'Roster certs and LOA cards', 'Split roster certifications onto two lines, recolored Surgeon and Psych, kept callsign and hours at the bottom of each card, and showed LOA in place of duty, callsign, and hours.'],
+        ['1.0.33', '2026-12-20', 'Lemon certification', 'Added the Lemon track and opened a Lemon certification request automatically when someone is added to CNA.'],
     ];
 }
 
