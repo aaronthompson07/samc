@@ -119,7 +119,7 @@ if ($isPatient) {
           <article class="panel" id="home">
             <h2>Home</h2>
             <ul>
-              <li>Home shows last month’s Employee of the Month, the current lottery winner, the photo carousel, your duty status, and your hours for this month.</li>
+              <li>Home shows last month’s Employee of the Month and the current lottery winner side by side, then the photo carousel, your duty status, and your hours for this month.</li>
               <li>The lottery winner shows the player name and in-city phone number after High Command runs the draw.</li>
               <li>Hours include regular hours and prime time hours. High Command sets the prime time window in Admin. The default is 7:00 PM to 10:00 PM Eastern.</li>
             </ul>

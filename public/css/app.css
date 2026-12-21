@@ -870,6 +870,13 @@ textarea { min-height: 110px; resize: vertical; }
   background: linear-gradient(180deg, rgba(0, 32, 80, 0.72), rgba(0, 16, 56, 0.72));
 }
 .eom-banner h2 { margin: 6px 0 8px; }
+.home-winners {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.home-winners .eom-banner,
+.home-winners .lottery-banner { margin-top: 0; }
 .lottery-banner { margin-top: 18px; }
 .lottery-layout { margin-top: 22px; }
 .lottery-draw { margin: 18px 0; }
@@ -1492,6 +1499,7 @@ textarea { min-height: 110px; resize: vertical; }
     position: static;
     max-height: none;
   }
+  .home-winners,
   .help-layout,
   .book-layout,
   .timeclock-top,

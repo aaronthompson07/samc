@@ -33,32 +33,34 @@ render_header('Home', 'dashboard', $user);
 </section>
 
 <section class="section">
-  <div class="wrap eom-banner">
-    <p class="eyebrow"><?= h(format_month_label($previousMonth)) ?> Employee of the Month</p>
-    <?php if (!$previousWinners): ?>
-      <h2>No winner posted yet</h2>
-      <p class="muted">The previous month’s winner appears here after votes are counted.</p>
-    <?php else: ?>
-      <h2>
-        <?php foreach ($previousWinners as $index => $winner): ?>
-          <?= $index > 0 ? ' and ' : '' ?><?= h((string) $winner['name']) ?><?= $winner['callsign'] !== '' ? ' · ' . h((string) $winner['callsign']) : '' ?>
-        <?php endforeach; ?>
-      </h2>
-      <?php if (count($previousWinners) > 1): ?>
-        <p class="muted">These staff members tied for the most votes.</p>
+  <div class="wrap home-winners">
+    <div class="eom-banner">
+      <p class="eyebrow"><?= h(format_month_label($previousMonth)) ?> Employee of the Month</p>
+      <?php if (!$previousWinners): ?>
+        <h2>No winner posted yet</h2>
+        <p class="muted">The previous month’s winner appears here after votes are counted.</p>
+      <?php else: ?>
+        <h2>
+          <?php foreach ($previousWinners as $index => $winner): ?>
+            <?= $index > 0 ? ' and ' : '' ?><?= h((string) $winner['name']) ?><?= $winner['callsign'] !== '' ? ' · ' . h((string) $winner['callsign']) : '' ?>
+          <?php endforeach; ?>
+        </h2>
+        <?php if (count($previousWinners) > 1): ?>
+          <p class="muted">These staff members tied for the most votes.</p>
+        <?php endif; ?>
       <?php endif; ?>
-    <?php endif; ?>
-  </div>
+    </div>
 
-  <div class="wrap eom-banner lottery-banner">
-    <p class="eyebrow">Lottery winner</p>
-    <?php if (!$lotteryWinner): ?>
-      <h2>No winner posted yet</h2>
-      <p class="muted">The lottery winner appears here after High Command runs the draw.</p>
-    <?php else: ?>
-      <h2><?= h($lotteryWinner['player_name']) ?></h2>
-      <p><?= h($lotteryWinner['phone']) ?></p>
-    <?php endif; ?>
+    <div class="eom-banner lottery-banner">
+      <p class="eyebrow">Lottery winner</p>
+      <?php if (!$lotteryWinner): ?>
+        <h2>No winner posted yet</h2>
+        <p class="muted">The lottery winner appears here after High Command runs the draw.</p>
+      <?php else: ?>
+        <h2><?= h($lotteryWinner['player_name']) ?></h2>
+        <p><?= h($lotteryWinner['phone']) ?></p>
+      <?php endif; ?>
+    </div>
   </div>
 
   <div class="wrap home-carousel" data-carousel>
