@@ -99,7 +99,7 @@ if ($isPatient) {
           <h2>Header and menu</h2>
           <ul>
             <li>The left menu opens each section. On a phone, use the menu button in the header.</li>
-            <li>On duty / Off duty shows whether you currently have an open timeclock punch.</li>
+            <li>On duty / Off duty shows whether you currently have an open timeclock punch. If you are on an approved LOA, the header shows LOA instead.</li>
             <li>A number in parentheses means work is waiting: unpaid bonuses or commissions, pending LOA requests, open FTOs, or unread psych notes.</li>
             <li>Vote shows <strong>!</strong> when you still need to vote this month, and a checkbox when you already voted.</li>
           </ul>
@@ -127,7 +127,9 @@ if ($isPatient) {
             <h2>Staff Roster</h2>
             <ul>
               <li>The roster is grouped by rank, from High Command through Volunteer, plus Spec Ops and Medical Board.</li>
-              <li>Each person shows their callsign, name, and certifications. Use the group chips to jump down the page.</li>
+              <li>Each person shows their callsign, name, and certifications. Callsign and hours stay at the bottom of the card. Use the group chips to jump down the page.</li>
+              <li>FTO, Psych, and Surgeon sit on the first certification line. Mountain, Dive, and Flight sit on the next line.</li>
+              <li>If someone is on an approved LOA, the roster hides their callsign and hours and shows LOA in the top right of the card.</li>
             </ul>
           </article>
 

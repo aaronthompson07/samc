@@ -243,6 +243,7 @@ p { margin: 0 0 1em; }
 }
 .duty-pill.on { background: rgba(125, 255, 255, 0.16); color: var(--cyan); }
 .duty-pill.off { background: rgba(248, 152, 200, 0.12); color: var(--pink-soft); }
+.duty-pill.loa { background: rgba(246, 231, 168, 0.2); color: #f6e7a8; }
 
 .menu-toggle {
   display: none;
@@ -944,6 +945,8 @@ textarea { min-height: 110px; resize: vertical; }
   gap: 14px;
 }
 .staff-card {
+  display: flex;
+  flex-direction: column;
   padding: 18px;
   border-radius: var(--radius);
   border: 1px solid var(--line);
@@ -956,11 +959,16 @@ textarea { min-height: 110px; resize: vertical; }
   align-items: start;
 }
 .staff-card p { color: var(--muted); margin: 8px 0 12px; }
+.cert-stack {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+}
 .cert-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0 0 12px;
+  margin: 0;
 }
 .cert-chip {
   padding: 4px 8px;
@@ -972,6 +980,14 @@ textarea { min-height: 110px; resize: vertical; }
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.cert-chip.surgeon {
+  background: #b7e4c7;
+  color: #1b4332;
+}
+.cert-chip.psych {
+  background: #f8c8dc;
+  color: #6b2144;
+}
 .cert-chip.specialty {
   background: #f6e7a8;
   color: #3d3414;
@@ -981,7 +997,7 @@ textarea { min-height: 110px; resize: vertical; }
   grid-template-columns: 1fr auto;
   gap: 8px;
   align-items: end;
-  margin: 0;
+  margin: auto 0 0;
 }
 .staff-card dt { color: var(--muted); font-size: 0.78rem; }
 .staff-card dd { margin: 0; font-weight: 700; }

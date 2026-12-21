@@ -2497,6 +2497,34 @@ function roster_certification_is_specialty(string $track): bool
     return in_array($track, ['mountain_rescue', 'dive', 'flight'], true);
 }
 
+function roster_certification_chip_class(string $track): string
+{
+    return match ($track) {
+        'surgeon' => ' surgeon',
+        'psych' => ' psych',
+        'mountain_rescue', 'dive', 'flight' => ' specialty',
+        default => '',
+    };
+}
+
+function roster_certification_rows(array $certs): array
+{
+    $primaryOrder = ['fto', 'psych', 'surgeon'];
+    $specialtyOrder = ['mountain_rescue', 'dive', 'flight'];
+    $rows = [[], []];
+    foreach ($primaryOrder as $track) {
+        if (isset($certs[$track])) {
+            $rows[0][$track] = $certs[$track];
+        }
+    }
+    foreach ($specialtyOrder as $track) {
+        if (isset($certs[$track])) {
+            $rows[1][$track] = $certs[$track];
+        }
+    }
+    return $rows;
+}
+
 function employee_has_certification(array $employee, string $track): bool
 {
     $tracks = fto_tracks();

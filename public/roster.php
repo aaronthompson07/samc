@@ -82,25 +82,39 @@ render_header('Staff Roster', 'roster', $user);
         <?php else: ?>
           <div class="roster-grid">
             <?php foreach ($members as $member): ?>
+              <?php
+                $memberOnLoa = employee_on_loa($member);
+                $memberOnDuty = isset($onDuty[(int) $member['id']]);
+              ?>
               <article class="staff-card">
                 <div class="staff-top">
                   <strong><?= h($member['name']) ?></strong>
-                  <span class="duty-pill <?= isset($onDuty[(int) $member['id']]) ? 'on' : 'off' ?>">
-                    <?= isset($onDuty[(int) $member['id']]) ? 'On duty' : 'Off duty' ?>
-                  </span>
+                  <?php if ($memberOnLoa): ?>
+                    <span class="duty-pill loa">LOA</span>
+                  <?php else: ?>
+                    <span class="duty-pill <?= $memberOnDuty ? 'on' : 'off' ?>">
+                      <?= $memberOnDuty ? 'On duty' : 'Off duty' ?>
+                    </span>
+                  <?php endif; ?>
                 </div>
                 <?php $memberTitle = employee_roster_title($member); ?>
                 <?php if ($memberTitle !== ''): ?>
                   <p><?= h($memberTitle) ?></p>
                 <?php endif; ?>
-                <?php $certs = employee_certification_map($member); ?>
-                <?php if ($certs): ?>
-                  <div class="cert-row">
-                    <?php foreach ($certs as $track => $cert): ?>
-                      <span class="cert-chip<?= roster_certification_is_specialty($track) ? ' specialty' : '' ?>"><?= h(roster_certification_label($track, $cert)) ?></span>
+                <?php $certRows = roster_certification_rows(employee_certification_map($member)); ?>
+                <?php if ($certRows[0] || $certRows[1]): ?>
+                  <div class="cert-stack">
+                    <?php foreach ($certRows as $certRow): ?>
+                      <?php if (!$certRow) { continue; } ?>
+                      <div class="cert-row">
+                        <?php foreach ($certRow as $track => $cert): ?>
+                          <span class="cert-chip<?= h(roster_certification_chip_class($track)) ?>"><?= h(roster_certification_label($track, $cert)) ?></span>
+                        <?php endforeach; ?>
+                      </div>
                     <?php endforeach; ?>
                   </div>
                 <?php endif; ?>
+                <?php if (!$memberOnLoa): ?>
                 <dl>
                   <div>
                     <dt>Callsign</dt>
@@ -111,6 +125,7 @@ render_header('Staff Roster', 'roster', $user);
                     <dd><?= h(number_format($monthHours[(int) $member['id']] ?? 0, 2)) ?></dd>
                   </div>
                 </dl>
+                <?php endif; ?>
               </article>
             <?php endforeach; ?>
           </div>

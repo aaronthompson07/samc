@@ -5,6 +5,7 @@ function render_header(string $title, string $active, array $user, string $admin
 {
     $unclaimed = !empty($user['unclaimed']);
     $open = $unclaimed ? null : open_punch((int) $user['id']);
+    $onLoa = !$unclaimed && employee_on_loa($user);
     $adminMenu = $active === 'admin' && !$unclaimed;
     if ($adminMenu && $adminSection === '') {
         $adminSection = (string) ($_GET['section'] ?? 'tasks');
@@ -58,7 +59,9 @@ function render_header(string $title, string $active, array $user, string $admin
       </a>
       <div class="header-actions">
         <time class="header-clock" data-live-clock datetime="<?= h((new DateTimeImmutable('now'))->format('c')) ?>"><?= h(format_live_clock()) ?></time>
-        <?php if (!$unclaimed): ?>
+        <?php if ($onLoa): ?>
+          <span class="duty-pill loa">LOA</span>
+        <?php elseif (!$unclaimed): ?>
           <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>
         <?php endif; ?>
         <a class="nav-cta" href="logout.php">Sign out</a>
