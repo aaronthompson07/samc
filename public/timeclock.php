@@ -174,6 +174,9 @@ render_header('Timeclock', 'timeclock', $user);
       <?php else: ?>
         <p>Start a punch when you take duty. End it before you leave.</p>
       <?php endif; ?>
+      <?php if ($open && punch_is_forgotten($open)): ?>
+        <p class="clock-alert">This punch has been open for <?= h(number_format(punch_open_hours($open), 2)) ?> hours. Clock out if you are done, or add the missing clock-out below.</p>
+      <?php endif; ?>
       <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
       <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
       <?php if ($onLoa): ?>

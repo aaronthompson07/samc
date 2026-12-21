@@ -12,11 +12,14 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'lottery', 'certs', 'roster', 'approvals', 'loa', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'lottery', 'notices', 'feedback', 'ideas', 'certs', 'roster', 'approvals', 'loa', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
 if (in_array($section, ['meetings', 'carousel', 'sops', 'ai'], true) && !$isHighCommand && !employee_is_medical_board($user)) {
+    $section = 'tasks';
+}
+if (in_array($section, ['feedback', 'ideas'], true) && !$isHighCommand) {
     $section = 'tasks';
 }
 $sopId = (string) ($_GET['id'] ?? '');
@@ -501,6 +504,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 audit_log('Deleted meeting notes', 'Deleted meeting notes.');
             }
             $section = 'meetings';
+        } elseif ($action === 'add_notice' || $action === 'delete_notice') {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can change notices.');
+            }
+            if ($action === 'add_notice') {
+                $savedNotice = add_portal_notice($user, (string) ($_POST['body'] ?? ''));
+                $flash = 'Notice posted.';
+                audit_log('Posted notice', 'Posted a Home notice.');
+            } else {
+                if (empty($_POST['confirm_delete'])) {
+                    throw new RuntimeException('Confirm that you want to remove this notice.');
+                }
+                delete_portal_notice($user, (int) ($_POST['notice_id'] ?? 0));
+                $flash = 'Notice removed.';
+                audit_log('Removed notice', 'Removed a Home notice.');
+            }
+            $section = 'notices';
         } elseif ($action === 'draw_lottery') {
             $section = 'lottery';
             if (empty($_POST['confirm_draw'])) {
@@ -563,6 +583,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: admin.php?section=carousel');
             exit;
         }
+        if ($error === '' && $section === 'notices' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            header('Location: admin.php?section=notices');
+            exit;
+        }
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();
         if (in_array($action, ['add_sop', 'edit_sop', 'delete_sop'], true) && $isHighCommand) {
@@ -584,6 +609,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (in_array($action, ['upload_carousel', 'delete_carousel'], true) && $isHighCommand) {
             $section = 'carousel';
+        }
+        if (in_array($action, ['add_notice', 'delete_notice'], true) && $isHighCommand) {
+            $section = 'notices';
         }
         if (in_array($action, ['approve_claim', 'deny_claim'], true)) {
             $section = 'approvals';
@@ -751,6 +779,14 @@ $removedEmployees = array_values(array_filter(
 usort($removedEmployees, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
 $meetingNotes = meeting_notes_all();
 $carouselPhotos = carousel_photos_all();
+$portalNotices = $section === 'notices' ? portal_notices_all() : [];
+$forgottenClockOuts = $section === 'hours' ? forgotten_clock_outs() : [];
+$feedbackSurveys = $section === 'feedback' ? feedback_surveys_for_command() : [];
+$feedbackSummary = $section === 'feedback' ? feedback_survey_summary($feedbackSurveys) : ['count' => 0, 'averages' => []];
+$feedbackRatingGroups = $section === 'feedback' ? feedback_rating_questions() : [];
+$feedbackTextQuestions = $section === 'feedback' ? feedback_text_questions() : [];
+$departmentIdeas = $section === 'ideas' ? department_ideas_all() : [];
+$noticeDraft = (string) ($_POST['body'] ?? '');
 $meetingDraft = [
     'month_key' => (string) ($editingMeeting['month_key'] ?? current_month_key()),
     'title' => (string) ($editingMeeting['title'] ?? ''),
@@ -994,6 +1030,39 @@ render_header('Admin', 'admin', $user, $section);
         <div class="stat"><strong><?= h(number_format($reportPtHours, 2)) ?></strong><span>PT hours</span></div>
       </div>
       <p class="muted">PT hours are prime time hours from <?= h($primeTimeLabel) ?> Eastern. A punch counts when it clocks in, clocks out, or runs during that window. Click a name to review that person’s punches.</p>
+      <div class="forgotten-board">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Timeclock</p>
+            <h2>Forgotten clock-outs</h2>
+          </div>
+          <p><?= count($forgottenClockOuts) ?> open longer than <?= h((string) (int) forgotten_clock_out_hours()) ?> hours</p>
+        </div>
+        <?php if (!$forgottenClockOuts): ?>
+          <p class="empty-note">No open punches have been left on for <?= h((string) (int) forgotten_clock_out_hours()) ?> hours.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="punch-table">
+              <thead>
+                <tr>
+                  <th>Staff</th>
+                  <th>Clocked in</th>
+                  <th>Hours open</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($forgottenClockOuts as $row): ?>
+                  <tr>
+                    <td><a href="admin.php?section=hours&month=<?= h((string) $month) ?>&year=<?= h((string) $year) ?>&employee_id=<?= h((string) $row['id']) ?>"><?= h((string) $row['name']) ?></a><?= $row['callsign'] !== '' ? ' · ' . h((string) $row['callsign']) : '' ?></td>
+                    <td><?= h(format_stamp((string) $row['clock_in'])) ?></td>
+                    <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </div>
       <div class="chip-row">
         <?php foreach ($groups as $key => $label): ?>
           <a class="chip" href="#hours-<?= h($key) ?>"><?= h($label) ?></a>
@@ -1690,6 +1759,149 @@ render_header('Admin', 'admin', $user, $section);
           </section>
         <?php endforeach; ?>
       </div>
+    <?php elseif ($section === 'notices'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Home</p>
+          <h2>Notices</h2>
+        </div>
+        <p><?= count($portalNotices) ?> posted</p>
+      </div>
+      <?php if ($canEdit): ?>
+        <form class="panel form admin-add" method="post">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="add_notice">
+          <h2>Post a notice</h2>
+          <p class="muted">Notices appear in pink at the top of Home until High Command removes them.</p>
+          <label>Notice
+            <textarea name="body" required maxlength="500" rows="4" placeholder="Write the notice staff should see on Home."><?= h($noticeDraft) ?></textarea>
+          </label>
+          <button class="btn btn-primary" type="submit">Post notice</button>
+        </form>
+      <?php else: ?>
+        <p class="muted">Medical Board can read posted notices. High Command posts and removes them.</p>
+      <?php endif; ?>
+
+      <div class="meeting-stack">
+        <?php if (!$portalNotices): ?>
+          <p class="empty-note">No notices are posted on Home.</p>
+        <?php else: ?>
+          <?php foreach ($portalNotices as $notice): ?>
+            <article class="home-notice">
+              <p class="eyebrow">Notice</p>
+              <p class="home-notice-body"><?= nl2br(h((string) $notice['body'])) ?></p>
+              <p class="muted">Posted by <?= h((string) $notice['author_name']) ?> · <?= h(format_stamp((string) $notice['created_at'])) ?></p>
+              <?php if ($canEdit): ?>
+                <form method="post" class="hero-actions">
+                  <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                  <input type="hidden" name="action" value="delete_notice">
+                  <input type="hidden" name="notice_id" value="<?= h((string) $notice['id']) ?>">
+                  <label class="check-inline">
+                    <input type="checkbox" name="confirm_delete" value="1" required>
+                    Remove this notice from Home
+                  </label>
+                  <button class="btn btn-secondary" type="submit">Remove notice</button>
+                </form>
+              <?php endif; ?>
+            </article>
+          <?php endforeach; ?>
+        <?php endif; ?>
+      </div>
+    <?php elseif ($section === 'feedback'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Confidential</p>
+          <h2>Feedback survey</h2>
+        </div>
+        <p><?= (int) $feedbackSummary['count'] ?> received</p>
+      </div>
+      <p class="muted">These answers are confidential. The site does not show who submitted a survey.</p>
+      <?php if (!$feedbackSurveys): ?>
+        <p class="empty-note">No surveys have been submitted yet.</p>
+      <?php else: ?>
+        <div class="stat-row compact three">
+          <div class="stat"><strong><?= (int) $feedbackSummary['count'] ?></strong><span>Surveys received</span></div>
+          <div class="stat"><strong><?= $feedbackSummary['averages']['hc_overall'] !== null ? h(number_format((float) $feedbackSummary['averages']['hc_overall'], 2)) : '—' ?></strong><span>High Command overall</span></div>
+          <div class="stat"><strong><?= $feedbackSummary['averages']['lc_overall'] !== null ? h(number_format((float) $feedbackSummary['averages']['lc_overall'], 2)) : '—' ?></strong><span>Low Command overall</span></div>
+        </div>
+        <?php foreach ($feedbackRatingGroups as $group): ?>
+          <div class="panel">
+            <p class="eyebrow"><?= h((string) $group['label']) ?></p>
+            <h2>Average scores</h2>
+            <div class="table-wrap">
+              <table class="punch-table">
+                <thead>
+                  <tr>
+                    <th>Question</th>
+                    <th>Average</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <?php foreach ($group['questions'] as $key => $question): ?>
+                    <tr>
+                      <td><?= h($question) ?></td>
+                      <td class="hours-cell"><?= $feedbackSummary['averages'][$key] !== null ? h(number_format((float) $feedbackSummary['averages'][$key], 2)) : '—' ?></td>
+                    </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        <?php endforeach; ?>
+
+        <div class="meeting-stack">
+          <?php foreach ($feedbackSurveys as $index => $survey): ?>
+            <article class="panel">
+              <div class="staff-top">
+                <div>
+                  <p class="eyebrow">Anonymous response</p>
+                  <h2>Response <?= $index + 1 ?></h2>
+                </div>
+                <span class="muted"><?= h((string) $survey['submitted_on']) ?></span>
+              </div>
+              <?php foreach ($feedbackRatingGroups as $group): ?>
+                <p class="eyebrow"><?= h((string) $group['label']) ?></p>
+                <?php foreach ($group['questions'] as $key => $question): ?>
+                  <p><?= h($question) ?> <strong><?= h((string) ($survey['ratings'][$key] ?? '—')) ?></strong></p>
+                <?php endforeach; ?>
+              <?php endforeach; ?>
+              <?php foreach ($feedbackTextQuestions as $key => $question): ?>
+                <div class="survey-answer">
+                  <strong><?= h($question) ?></strong>
+                  <div class="meeting-body"><?= nl2br(h((string) $survey[$key])) ?></div>
+                </div>
+              <?php endforeach; ?>
+            </article>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
+    <?php elseif ($section === 'ideas'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Department</p>
+          <h2>Ideas</h2>
+        </div>
+        <p><?= count($departmentIdeas) ?> submitted</p>
+      </div>
+      <p class="muted">Ideas show who submitted them. Staff can also open Ideas from the main menu to send a new one.</p>
+      <?php if (!$departmentIdeas): ?>
+        <p class="empty-note">No ideas have been submitted yet.</p>
+      <?php else: ?>
+        <div class="meeting-stack">
+          <?php foreach ($departmentIdeas as $idea): ?>
+            <article class="panel">
+              <div class="staff-top">
+                <div>
+                  <h2><?= h((string) $idea['title']) ?></h2>
+                  <p class="muted"><?= h((string) $idea['employee_name']) ?><?= $idea['callsign'] !== '' ? ' · ' . h((string) $idea['callsign']) : '' ?></p>
+                </div>
+                <span class="muted"><?= h(format_stamp((string) $idea['submitted_at'])) ?></span>
+              </div>
+              <div class="meeting-body"><?= nl2br(h((string) $idea['body'])) ?></div>
+            </article>
+          <?php endforeach; ?>
+        </div>
+      <?php endif; ?>
     <?php elseif ($section === 'meetings'): ?>
       <div class="section-head">
         <div>

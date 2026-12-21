@@ -307,7 +307,7 @@ function migrate_roster_assignments(array $employees): array
 
 function store_boot_key(): string
 {
-    return 'portal_boot_perf';
+    return 'portal_boot_voice';
 }
 
 function store_ensure(): void
@@ -2132,6 +2132,114 @@ function on_duty_ids(): array
         }
     }
     return $ids;
+}
+
+function forgotten_clock_out_hours(): float
+{
+    return 12.0;
+}
+
+function punch_open_hours(array $entry): float
+{
+    return hours_between($entry['clock_in'] ?? null, null);
+}
+
+function punch_is_forgotten(array $entry): bool
+{
+    return empty($entry['clock_out']) && punch_open_hours($entry) >= forgotten_clock_out_hours();
+}
+
+function on_duty_board(): array
+{
+    $openByEmployee = [];
+    foreach (timeclock_all() as $entry) {
+        if (empty($entry['clock_out'])) {
+            $openByEmployee[(int) $entry['employee_id']] = $entry;
+        }
+    }
+
+    $board = [];
+    foreach (employees_all() as $employee) {
+        $employeeId = (int) ($employee['id'] ?? 0);
+        if (empty($employee['active']) || !isset($openByEmployee[$employeeId])) {
+            continue;
+        }
+        $entry = $openByEmployee[$employeeId];
+        $board[] = [
+            'id' => $employeeId,
+            'name' => (string) $employee['name'],
+            'callsign' => employee_identifier($employee),
+            'clock_in' => (string) ($entry['clock_in'] ?? ''),
+            'hours' => punch_open_hours($entry),
+            'forgotten' => punch_is_forgotten($entry),
+        ];
+    }
+
+    usort($board, static fn(array $a, array $b): int => strcmp((string) $a['clock_in'], (string) $b['clock_in']));
+    return $board;
+}
+
+function forgotten_clock_outs(): array
+{
+    return array_values(array_filter(
+        on_duty_board(),
+        static fn(array $row): bool => !empty($row['forgotten'])
+    ));
+}
+
+function portal_notices_all(): array
+{
+    db_install();
+    $notices = [];
+    foreach (db()->query('SELECT * FROM portal_notices ORDER BY created_at DESC, id DESC') as $row) {
+        $author = !empty($row['created_by']) ? employee_by_id((int) $row['created_by']) : null;
+        $notices[] = [
+            'id' => (int) $row['id'],
+            'body' => (string) $row['body'],
+            'created_at' => (string) $row['created_at'],
+            'created_by' => !empty($row['created_by']) ? (int) $row['created_by'] : 0,
+            'author_name' => $author ? (string) $author['name'] : 'High Command',
+        ];
+    }
+    return $notices;
+}
+
+function add_portal_notice(array $actor, string $body): array
+{
+    if (!employee_is_high_command($actor)) {
+        throw new RuntimeException('Only High Command can post a notice.');
+    }
+    $body = trim($body);
+    if ($body === '') {
+        throw new RuntimeException('Write the notice staff should see.');
+    }
+    if (mb_strlen($body) > 500) {
+        throw new RuntimeException('Keep the notice under 500 characters.');
+    }
+
+    db_install();
+    $stmt = db()->prepare('INSERT INTO portal_notices (body, created_at, created_by) VALUES (?, ?, ?)');
+    $stmt->execute([$body, portal_stamp_now(), (int) $actor['id']]);
+    $id = (int) db()->lastInsertId();
+    foreach (portal_notices_all() as $notice) {
+        if ((int) $notice['id'] === $id) {
+            return $notice;
+        }
+    }
+    throw new RuntimeException('The notice could not be saved.');
+}
+
+function delete_portal_notice(array $actor, int $noticeId): void
+{
+    if (!employee_is_high_command($actor)) {
+        throw new RuntimeException('Only High Command can remove a notice.');
+    }
+    db_install();
+    $stmt = db()->prepare('DELETE FROM portal_notices WHERE id = ?');
+    $stmt->execute([$noticeId]);
+    if ($stmt->rowCount() < 1) {
+        throw new RuntimeException('That notice could not be found.');
+    }
 }
 
 function app_timezone(): DateTimeZone
@@ -4165,6 +4273,42 @@ function month_bonus_report(string $monthKey): array
     }
     unset($row);
     return $rows;
+}
+
+function employee_bonus_summary(int $employeeId, string $monthKey): array
+{
+    $hours = 0.0;
+    $ptHours = 0.0;
+    foreach (month_hours_report($monthKey) as $row) {
+        if ((int) $row['id'] === $employeeId) {
+            $hours = (float) $row['hours'];
+            $ptHours = (float) $row['pt_hours'];
+            break;
+        }
+    }
+
+    $minHours = bonus_min_hours();
+    $meetsMinimum = $hours + 0.00001 >= $minHours;
+    $hoursBonus = $meetsMinimum ? bonus_for_hours($hours, bonus_scales_all('hours')) : 0;
+    $ptScales = bonus_scales_all('pt');
+    $ptBonus = $meetsMinimum && $ptScales ? bonus_for_hours($ptHours, $ptScales) : 0;
+    $eomAmount = eom_bonus_amount();
+    $eomBonus = $meetsMinimum && isset(eom_winner_ids_for_month($monthKey)[$employeeId]) ? $eomAmount : 0;
+    $bonus = $hoursBonus + $ptBonus + $eomBonus;
+    $payout = bonus_payouts_for_month($monthKey)[$employeeId] ?? null;
+
+    return [
+        'hours' => $hours,
+        'pt_hours' => $ptHours,
+        'min_hours' => $minHours,
+        'meets_minimum' => $meetsMinimum,
+        'hours_bonus' => $hoursBonus,
+        'pt_bonus' => $ptBonus,
+        'eom_bonus' => $eomBonus,
+        'bonus' => $bonus,
+        'paid' => !empty($payout['paid']),
+        'paid_at' => $payout['paid_at'] ?? null,
+    ];
 }
 
 function bonus_payouts_for_month(string $monthKey): array

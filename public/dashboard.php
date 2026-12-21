@@ -9,6 +9,11 @@ $previousMonth = previous_month_key($month);
 $previousWinners = eom_results_for_month($previousMonth);
 $lotteryWinner = lottery_current_winner();
 $carouselPhotos = carousel_photos_all();
+$portalNotices = portal_notices_all();
+$onDutyBoard = on_duty_board();
+$forgottenClockOuts = forgotten_clock_outs();
+$ownForgotten = $open && punch_is_forgotten($open);
+$showForgottenList = employee_is_high_command($user);
 $monthEntries = array_filter(
     timeclock_for_employee((int) $user['id']),
     static fn(array $entry): bool => str_starts_with((string) $entry['clock_in'], $month)
@@ -33,6 +38,24 @@ render_header('Home', 'dashboard', $user);
 </section>
 
 <section class="section">
+  <?php if ($portalNotices): ?>
+    <div class="wrap home-notices">
+      <?php foreach ($portalNotices as $notice): ?>
+        <article class="home-notice">
+          <p class="eyebrow">Notice</p>
+          <p class="home-notice-body"><?= nl2br(h((string) $notice['body'])) ?></p>
+          <p class="muted">Posted by <?= h((string) $notice['author_name']) ?> · <?= h(format_stamp((string) $notice['created_at'])) ?></p>
+        </article>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+
+  <?php if ($ownForgotten): ?>
+    <div class="wrap">
+      <p class="clock-alert">You have been clocked in for <?= h(number_format(punch_open_hours($open), 2)) ?> hours. <a href="timeclock.php">Clock out if you are done</a>.</p>
+    </div>
+  <?php endif; ?>
+
   <div class="wrap home-winners">
     <div class="eom-banner">
       <p class="eyebrow"><?= h(format_month_label($previousMonth)) ?> Employee of the Month</p>
@@ -62,6 +85,70 @@ render_header('Home', 'dashboard', $user);
       <?php endif; ?>
     </div>
   </div>
+
+  <div class="wrap duty-board">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">On duty</p>
+        <h2>Who is clocked in</h2>
+      </div>
+      <p><?= count($onDutyBoard) ?> on duty</p>
+    </div>
+    <?php if (!$onDutyBoard): ?>
+      <p class="empty-note">No one is clocked in right now.</p>
+    <?php else: ?>
+      <div class="duty-board-list">
+        <?php foreach ($onDutyBoard as $row): ?>
+          <article class="duty-board-row<?= !empty($row['forgotten']) ? ' is-forgotten' : '' ?>">
+            <div>
+              <strong><?= h((string) $row['name']) ?></strong>
+              <span class="muted"><?= h((string) $row['callsign']) ?></span>
+            </div>
+            <div>
+              <span>In <?= h(format_stamp((string) $row['clock_in'])) ?></span>
+              <span class="muted"><?= h(number_format((float) $row['hours'], 2)) ?> hours<?= !empty($row['forgotten']) ? ' · still open' : '' ?></span>
+            </div>
+          </article>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+  </div>
+
+  <?php if ($showForgottenList): ?>
+    <div class="wrap forgotten-board">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Timeclock</p>
+          <h2>Forgotten clock-outs</h2>
+        </div>
+        <p><?= count($forgottenClockOuts) ?> open longer than <?= h((string) (int) forgotten_clock_out_hours()) ?> hours</p>
+      </div>
+      <?php if (!$forgottenClockOuts): ?>
+        <p class="empty-note">No open punches have been left on for <?= h((string) (int) forgotten_clock_out_hours()) ?> hours.</p>
+      <?php else: ?>
+        <div class="table-wrap">
+          <table class="punch-table">
+            <thead>
+              <tr>
+                <th>Staff</th>
+                <th>Clocked in</th>
+                <th>Hours open</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($forgottenClockOuts as $row): ?>
+                <tr>
+                  <td><?= h((string) $row['name']) ?><?= $row['callsign'] !== '' ? ' · ' . h((string) $row['callsign']) : '' ?></td>
+                  <td><?= h(format_stamp((string) $row['clock_in'])) ?></td>
+                  <td class="hours-cell"><?= h(number_format((float) $row['hours'], 2)) ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+    </div>
+  <?php endif; ?>
 
   <div class="wrap home-carousel" data-carousel>
     <?php if (!$carouselPhotos): ?>

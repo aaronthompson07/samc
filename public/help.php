@@ -60,7 +60,10 @@ if ($isPatient) {
           <?php if ($canFto): ?><a href="#fto">FTO</a><?php endif; ?>
           <a href="#reports">Reports</a>
           <a href="#commissions">Commissions</a>
+          <a href="#payouts">Payouts</a>
           <a href="#lottery">Lottery</a>
+          <a href="#feedback">Feedback</a>
+          <a href="#ideas">Ideas</a>
           <?php if ($canPsych): ?><a href="#psych">Psych</a><?php endif; ?>
           <?php if ($canAdmin): ?><a href="#admin">Admin</a><?php endif; ?>
         <?php endif; ?>
@@ -119,7 +122,10 @@ if ($isPatient) {
           <article class="panel" id="home">
             <h2>Home</h2>
             <ul>
-              <li>Home shows last month’s Employee of the Month and the current lottery winner side by side, then the photo carousel, your duty status, and your hours for this month.</li>
+              <li>Home shows pink notices from High Command, last month’s Employee of the Month and the current lottery winner side by side, who is clocked in, the photo carousel, your duty status, and your hours for this month.</li>
+              <li>The on-duty board lists each person who is clocked in, when they started, and how long the punch has been open. A punch left open for 12 hours is marked on the board.</li>
+              <li>If your own punch has been open for 12 hours, Home and the timeclock remind you to clock out.</li>
+              <li>High Command also sees a forgotten clock-out list on Home.</li>
               <li>The lottery winner shows the player name and in-city phone number after High Command runs the draw.</li>
               <li>Hours include regular hours and prime time hours. High Command sets the prime time window in Admin. The default is 7:00 PM to 10:00 PM Eastern.</li>
             </ul>
@@ -151,6 +157,7 @@ if ($isPatient) {
               <li>Clock in when you take duty and clock out before you leave. You can only have one open punch at a time.</li>
               <li>The monthly sheet lists your punches, total hours, and prime time hours for the current prime time window.</li>
               <li>If you missed a punch or need a correction, add or edit it and write a reason of at least 8 characters.</li>
+              <li>If a punch stays open for 12 hours, the timeclock reminds you to clock out or add the missing clock-out.</li>
               <li>While an approved LOA is active, you cannot clock in, clock out, or edit punches.</li>
             </ul>
           </article>
@@ -242,6 +249,15 @@ if ($isPatient) {
             </ul>
           </article>
 
+          <article class="panel" id="payouts">
+            <h2>Payouts</h2>
+            <ul>
+              <li>Payouts shows your bonus for the selected month, including hours, PT, and Employee of the Month, even when the bonus is $0.</li>
+              <li>The page also lists your submitted commissions and whether each bonus or commission is paid or unpaid.</li>
+              <li>Use Previous month and Next month to review an earlier payout.</li>
+            </ul>
+          </article>
+
           <article class="panel" id="lottery">
             <h2>Lottery</h2>
             <ul>
@@ -251,6 +267,30 @@ if ($isPatient) {
               <li>After the draw, the winner’s name and in-city phone number appear on Home, and the ticket entries are cleared for the next month.</li>
               <?php if ($isMedicalBoard): ?>
                 <li>Medical Board can view the lottery. Ticket entry stays with SAMC staff.</li>
+              <?php endif; ?>
+            </ul>
+          </article>
+
+          <article class="panel" id="feedback">
+            <h2>Feedback</h2>
+            <ul>
+              <li>The feedback survey asks how you feel about High Command and Low Command. Each rating uses radio buttons from 1 to 5, and 5 is the best.</li>
+              <li>High Command is ER-1 through ER-4. Low Command is ER-5 through ER-8.</li>
+              <li>The written questions ask what could be improved, what you like, what you dislike, and what should change.</li>
+              <li>You can submit the survey once. High Command can read the answers. The site does not show who submitted a survey.</li>
+              <?php if ($isMedicalBoard): ?>
+                <li>Medical Board can view the survey page. Survey answers stay with SAMC staff.</li>
+              <?php endif; ?>
+            </ul>
+          </article>
+
+          <article class="panel" id="ideas">
+            <h2>Ideas</h2>
+            <ul>
+              <li>Ideas is a separate place to send ideas for the department.</li>
+              <li>You can see the ideas you submitted. High Command can see every idea and who submitted it.</li>
+              <?php if ($isMedicalBoard): ?>
+                <li>Medical Board can view the ideas page. Idea submission stays with SAMC staff.</li>
               <?php endif; ?>
             </ul>
           </article>
@@ -277,11 +317,16 @@ if ($isPatient) {
               <ul>
                 <li>Admin is for High Command and Medical Board. The Admin menu number is unpaid bonuses, unpaid commissions, and pending LOA requests.</li>
                 <li>Track tasks holds the FTO and certification checklists, including Lemon.</li>
-                <li>Hours report shows monthly hours and prime time hours by group. Open a name to review punches. High Command can edit a punch with a reason.</li>
+                <li>Hours report shows monthly hours and prime time hours by group. Open a name to review punches. High Command can edit a punch with a reason. The report also lists punches left open for 12 hours.</li>
                 <li>Monthly bonuses lists staff who earned a bonus. High Command marks each bonus paid or unpaid.</li>
                 <li>Bonus scales sets hours and PT payouts, the Employee of the Month amount, the minimum hours required for any bonus, and the prime time window used for PT hours.</li>
                 <li>Commission setup sets the commission percent and catalog items. Commissions lists submitted batches. High Command marks them paid or unpaid.</li>
                 <li>Lottery lists the open ticket receipts. High Command runs the draw, posts the winner on Home, and clears the entries for the next month.</li>
+                <li>Notices lets High Command post a pink notice on Home and remove it later. Medical Board can read posted notices.</li>
+                <?php if ($isHighCommand): ?>
+                  <li>Feedback shows confidential survey answers and averages. The page does not show who submitted a survey.</li>
+                  <li>Ideas lists every department idea with the staff member who submitted it.</li>
+                <?php endif; ?>
                 <li>Logs records who did what and when. Certifications lets High Command add or remove certs. Roster is where staff are added, moved, or removed.</li>
                 <li>Pending approvals holds claims that need High Command. LOA holds leave requests for High Command to approve, deny, or end. Employee notes stores disciplinary notes and points.</li>
                 <?php if ($isHighCommand || $isMedicalBoard): ?>

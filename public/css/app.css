@@ -878,6 +878,96 @@ textarea { min-height: 110px; resize: vertical; }
 .home-winners .eom-banner,
 .home-winners .lottery-banner { margin-top: 0; }
 .lottery-banner { margin-top: 18px; }
+.home-notices {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.home-notice {
+  padding: 20px 22px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(248, 152, 200, 0.55);
+  background: linear-gradient(180deg, rgba(248, 152, 200, 0.22), rgba(226, 146, 248, 0.12));
+  box-shadow: var(--shadow-pink);
+}
+.home-notice .eyebrow { color: var(--pink-soft); }
+.home-notice-body {
+  margin: 8px 0 10px;
+  color: var(--white);
+  font-size: 1.08rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.clock-alert {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(248, 152, 200, 0.5);
+  background: rgba(248, 152, 200, 0.14);
+  color: var(--white);
+  font-weight: 700;
+}
+.clock-alert a { color: var(--pink-soft); }
+.duty-board,
+.forgotten-board { margin-top: 22px; }
+.duty-board-list { display: grid; gap: 10px; }
+.duty-board-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(0, 16, 56, 0.72);
+}
+.duty-board-row div { display: grid; gap: 4px; }
+.duty-board-row.is-forgotten {
+  border-color: rgba(248, 152, 200, 0.55);
+  background: rgba(248, 152, 200, 0.1);
+}
+.payout-panel { margin: 18px 0 28px; }
+.payout-panel h2 { margin: 6px 0 8px; }
+.survey-group { display: grid; gap: 14px; margin-top: 8px; }
+.survey-question {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(0, 16, 56, 0.45);
+}
+.survey-question legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+.survey-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+.survey-score {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 52px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(0, 6, 26, 0.55);
+  cursor: pointer;
+}
+.survey-score input {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--cyan);
+}
+.survey-score:has(input:checked) {
+  border-color: var(--cyan);
+  box-shadow: var(--shadow-cyan);
+}
+.survey-answer { margin-top: 10px; }
+.survey-answer strong { display: block; margin-bottom: 4px; }
 .lottery-layout { margin-top: 22px; }
 .lottery-draw { margin: 18px 0; }
 .home-carousel { margin-top: 22px; }
@@ -1500,6 +1590,7 @@ textarea { min-height: 110px; resize: vertical; }
     max-height: none;
   }
   .home-winners,
+  .duty-board-row,
   .help-layout,
   .book-layout,
   .timeclock-top,

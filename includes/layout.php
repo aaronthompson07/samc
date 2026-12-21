@@ -84,6 +84,11 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="admin.php?section=commission-setup" <?= $adminSection === 'commission-setup' ? 'aria-current="page"' : '' ?>>Commission setup</a>
           <a href="admin.php?section=commissions" <?= $adminSection === 'commissions' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Commissions', $unpaidCommissionCount)) ?></a>
           <a href="admin.php?section=lottery" <?= $adminSection === 'lottery' ? 'aria-current="page"' : '' ?>>Lottery</a>
+          <a href="admin.php?section=notices" <?= $adminSection === 'notices' ? 'aria-current="page"' : '' ?>>Notices</a>
+          <?php if (employee_is_high_command($user)): ?>
+            <a href="admin.php?section=feedback" <?= $adminSection === 'feedback' ? 'aria-current="page"' : '' ?>>Feedback</a>
+            <a href="admin.php?section=ideas" <?= $adminSection === 'ideas' ? 'aria-current="page"' : '' ?>>Ideas</a>
+          <?php endif; ?>
           <a href="admin.php?section=logs" <?= $adminSection === 'logs' ? 'aria-current="page"' : '' ?>>Logs</a>
           <a href="admin.php?section=changelog" <?= $adminSection === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
           <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
@@ -127,7 +132,10 @@ function render_header(string $title, string $active, array $user, string $admin
           <?php endif; ?>
           <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
           <a href="commissions.php" <?= $active === 'commissions' ? 'aria-current="page"' : '' ?>>Commissions</a>
+          <a href="payouts.php" <?= $active === 'payouts' ? 'aria-current="page"' : '' ?>>Payouts</a>
           <a href="lottery.php" <?= $active === 'lottery' ? 'aria-current="page"' : '' ?>>Lottery</a>
+          <a href="feedback.php" <?= $active === 'feedback' ? 'aria-current="page"' : '' ?>>Feedback</a>
+          <a href="ideas.php" <?= $active === 'ideas' ? 'aria-current="page"' : '' ?>>Ideas</a>
           <a href="changelog.php" <?= $active === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
           <a href="help.php" <?= $active === 'help' ? 'aria-current="page"' : '' ?>>Help</a>
           <?php if (employee_can_view_psych($user)): ?>

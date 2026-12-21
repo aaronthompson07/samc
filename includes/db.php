@@ -59,10 +59,10 @@ function db_install(): void
     }
 
     // After the portal has finished setup, skip the schema checks on later requests.
-    // Rename portal_boot_perf if a later change needs db_install to run again.
+    // Rename portal_boot_voice if a later change needs db_install to run again.
     try {
         $stmt = db()->prepare('SELECT value FROM store_meta WHERE name = ?');
-        $stmt->execute(['portal_boot_perf']);
+        $stmt->execute(['portal_boot_voice']);
         if ((string) $stmt->fetchColumn() === '1') {
             $installed = true;
             return;
@@ -454,6 +454,40 @@ function db_install(): void
             drawn_at VARCHAR(32) NOT NULL,
             drawn_by INT UNSIGNED NULL,
             INDEX (drawn_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS portal_notices (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            body TEXT NOT NULL,
+            created_at VARCHAR(32) NOT NULL,
+            created_by INT UNSIGNED NULL,
+            INDEX (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS feedback_surveys (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            submitted_at VARCHAR(32) NOT NULL,
+            ratings_json TEXT NOT NULL,
+            improve_text TEXT NOT NULL,
+            like_text TEXT NOT NULL,
+            dislike_text TEXT NOT NULL,
+            change_text TEXT NOT NULL,
+            UNIQUE KEY employee_id (employee_id),
+            INDEX (submitted_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS department_ideas (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            title VARCHAR(190) NOT NULL,
+            body TEXT NOT NULL,
+            submitted_at VARCHAR(32) NOT NULL,
+            INDEX (employee_id),
+            INDEX (submitted_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
