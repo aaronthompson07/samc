@@ -9,3 +9,5 @@ storage/calendar.json
 storage/sops.json
 storage/carousel/*
 !storage/carousel/.htaccess
+storage/uniforms/*
+!storage/uniforms/.htaccess

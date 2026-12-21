@@ -1082,6 +1082,148 @@ body:has(.home-wrap) .site-footer .wrap {
   margin-bottom: 10px;
 }
 .carousel-admin-card p { margin: 0 0 12px; }
+.uniform-stack {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 380px));
+  gap: 18px;
+  margin: 18px 0 28px;
+}
+.uniform-jump { margin: 8px 0 4px; }
+.uniform-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 18px;
+}
+.uniform-card h2 { margin-bottom: 0.35em; }
+.uniform-notes { white-space: normal; }
+.uniform-gender-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.page-hero .uniform-gender-bar { margin-top: 16px; }
+.uniform-gender-slider {
+  position: relative;
+  display: inline-flex;
+  width: 42px;
+  height: 22px;
+  cursor: pointer;
+}
+.uniform-gender-slider input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.uniform-gender-track {
+  display: block;
+  width: 42px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(8, 18, 40, 0.7);
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.uniform-gender-track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--cyan);
+  transition: transform 0.16s ease;
+}
+.uniform-gender-slider input:checked + .uniform-gender-track {
+  background: rgba(248, 152, 200, 0.18);
+  border-color: rgba(248, 152, 200, 0.5);
+}
+.uniform-gender-slider input:checked + .uniform-gender-track::after {
+  transform: translateX(20px);
+  background: var(--pink);
+}
+.uniform-gender-slider input:focus-visible + .uniform-gender-track {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+.uniform-page:not(:has(.uniform-gender-toggle:checked)) [data-uniform-gender="female"],
+.uniform-admin-wrap:has(> .uniform-gender-bar):not(:has(> .uniform-gender-bar .uniform-gender-toggle:checked)) [data-uniform-gender="female"] {
+  display: none;
+}
+.uniform-page:has(.uniform-gender-toggle:checked) [data-uniform-gender="male"],
+.uniform-admin-wrap:has(> .uniform-gender-bar .uniform-gender-toggle:checked) [data-uniform-gender="male"] {
+  display: none;
+}
+.uniform-variant { margin-top: 16px; }
+.uniform-variant h3,
+.uniform-admin-wrap h3 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+}
+.uniform-photo-grid {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 18px;
+}
+.uniform-photo {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: rgba(0, 8, 32, 0.45);
+}
+.uniform-photo img,
+.uniform-admin-photo img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
+  background: rgba(0, 8, 32, 0.45);
+}
+.punch-table.uniform-slot-table {
+  margin-top: 8px;
+  min-width: 0;
+}
+.uniform-card .punch-table th,
+.uniform-card .punch-table td {
+  padding: 8px 10px;
+}
+.uniform-admin-wrap { max-width: 460px; }
+.uniform-admin-slots {
+  display: grid;
+  gap: 10px;
+}
+.uniform-admin-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 88px 88px;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.uniform-admin-part {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-weight: 600;
+}
+.uniform-admin-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 220px));
+  gap: 16px;
+  margin-top: 18px;
+}
+.uniform-admin-photo img {
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+.uniform-admin-photo p { margin: 0 0 12px; }
 .search-bar select { max-width: 280px; }
 
 .roster-stack { display: grid; gap: 36px; }
@@ -1651,6 +1793,10 @@ body:has(.home-wrap) .site-footer .wrap {
   }
   .cert-board-row { grid-template-columns: 1fr; }
   .home-carousel-slide img { height: min(42vh, 320px); }
+  .uniform-stack { grid-template-columns: minmax(0, 380px); }
+  .uniform-admin-slot { grid-template-columns: 1fr 1fr; }
+  .uniform-admin-slot .uniform-admin-part,
+  .uniform-admin-slot label:first-of-type { grid-column: 1 / -1; }
   .cert-toggle-row { justify-content: flex-start; }
   .calendar-grid { gap: 4px; }
   .calendar-cell,

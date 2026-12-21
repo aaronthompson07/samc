@@ -50,6 +50,7 @@ function changelog_history(): array
         ['1.0.43', '2026-12-21', 'Wider Home layout', 'Widened Home and moved who is clocked in and forgotten clock-outs to the right of the existing dashboard.'],
         ['1.0.44', '2026-12-21', 'Home duty boxes', 'Put the Home duty boards in the same boxed style as the rest of the dashboard and shortened their headings.'],
         ['1.0.45', '2026-12-21', 'Monthly payout commissions', 'Limited the staff payout page to commissions submitted or paid in the selected month.'],
+        ['1.0.46', '2026-12-21', 'Uniforms', 'Added a staff Uniform page and Admin editing for male and female rank and certification photos plus clothing category, number, and variant for each body part, with a slider to switch versions.'],
     ];
 }
 

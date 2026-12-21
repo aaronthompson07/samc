@@ -99,6 +99,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <?php if ($showAdminExtras): ?>
             <a href="admin.php?section=meetings" <?= $adminSection === 'meetings' ? 'aria-current="page"' : '' ?>>Meeting notes</a>
             <a href="admin.php?section=carousel" <?= $adminSection === 'carousel' ? 'aria-current="page"' : '' ?>>Carousel</a>
+            <a href="admin.php?section=uniforms" <?= $adminSection === 'uniforms' ? 'aria-current="page"' : '' ?>>Uniforms</a>
             <a href="admin.php?section=sops" <?= $adminSection === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
             <a href="admin.php?section=ai" <?= $adminSection === 'ai' ? 'aria-current="page"' : '' ?>>Reports AI</a>
           <?php endif; ?>
@@ -136,6 +137,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="lottery.php" <?= $active === 'lottery' ? 'aria-current="page"' : '' ?>>Lottery</a>
           <a href="feedback.php" <?= $active === 'feedback' ? 'aria-current="page"' : '' ?>>Feedback</a>
           <a href="ideas.php" <?= $active === 'ideas' ? 'aria-current="page"' : '' ?>>Ideas</a>
+          <a href="uniform.php" <?= $active === 'uniform' ? 'aria-current="page"' : '' ?>>Uniform</a>
           <a href="changelog.php" <?= $active === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
           <a href="help.php" <?= $active === 'help' ? 'aria-current="page"' : '' ?>>Help</a>
           <?php if (employee_can_view_psych($user)): ?>

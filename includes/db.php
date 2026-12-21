@@ -59,10 +59,10 @@ function db_install(): void
     }
 
     // After the portal has finished setup, skip the schema checks on later requests.
-    // Rename portal_boot_voice if a later change needs db_install to run again.
+    // Rename portal_boot_uniform_mf if a later change needs db_install to run again.
     try {
         $stmt = db()->prepare('SELECT value FROM store_meta WHERE name = ?');
-        $stmt->execute(['portal_boot_voice']);
+        $stmt->execute(['portal_boot_uniform_mf']);
         if ((string) $stmt->fetchColumn() === '1') {
             $installed = true;
             return;
@@ -491,6 +491,32 @@ function db_install(): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS uniform_sets (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            kind VARCHAR(16) NOT NULL,
+            target_key VARCHAR(40) NOT NULL,
+            notes TEXT NOT NULL,
+            slots_json TEXT NOT NULL,
+            updated_at VARCHAR(32) NOT NULL,
+            updated_by INT UNSIGNED NULL,
+            UNIQUE KEY kind_target (kind, target_key)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS uniform_photos (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            set_id INT UNSIGNED NOT NULL,
+            filename VARCHAR(80) NOT NULL,
+            original_name VARCHAR(190) NOT NULL DEFAULT "",
+            gender VARCHAR(16) NOT NULL DEFAULT "male",
+            uploaded_by INT UNSIGNED NOT NULL DEFAULT 0,
+            created_at VARCHAR(32) NOT NULL,
+            UNIQUE KEY filename (filename),
+            INDEX (set_id),
+            INDEX (gender)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
         'CREATE TABLE IF NOT EXISTS loa_requests (
             id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             employee_id INT UNSIGNED NOT NULL,
@@ -526,12 +552,13 @@ function db_install(): void
     db_add_column('psych_notes', 'seen_by_provider', 'TINYINT(1) NOT NULL DEFAULT 0');
     db_add_column('fto_applications', 'trainer_id', 'INT UNSIGNED NULL');
     db_add_column('fto_applications', 'claimed_at', 'VARCHAR(32) NULL');
+    db_add_column('uniform_photos', 'gender', 'VARCHAR(16) NOT NULL DEFAULT "male"');
     $installed = true;
 }
 
 function db_add_column(string $table, string $column, string $definition): void
 {
-    $allowed = ['employees', 'psych_patients', 'bonus_scales', 'commission_submissions', 'psych_notes', 'fto_applications'];
+    $allowed = ['employees', 'psych_patients', 'bonus_scales', 'commission_submissions', 'psych_notes', 'fto_applications', 'uniform_photos'];
     if (!in_array($table, $allowed, true) || !preg_match('/^[a-z_]+$/', $column)) {
         throw new RuntimeException('Unknown schema change.');
     }

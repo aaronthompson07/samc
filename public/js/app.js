@@ -1,3 +1,16 @@
+document.querySelectorAll(".uniform-admin-wrap .uniform-gender-toggle").forEach((toggle) => {
+  const wrap = toggle.closest(".uniform-admin-wrap");
+  const select = wrap ? wrap.querySelector('select[name="gender"]') : null;
+  if (!select) {
+    return;
+  }
+  const syncGender = () => {
+    select.value = toggle.checked ? "female" : "male";
+  };
+  toggle.addEventListener("change", syncGender);
+  syncGender();
+});
+
 const liveClock = document.querySelector("[data-live-clock]");
 if (liveClock) {
   const clockFormat = new Intl.DateTimeFormat("en-US", {

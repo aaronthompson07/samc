@@ -12,11 +12,11 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'lottery', 'notices', 'feedback', 'ideas', 'certs', 'roster', 'approvals', 'loa', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'lottery', 'notices', 'feedback', 'ideas', 'certs', 'roster', 'approvals', 'loa', 'notes', 'meetings', 'carousel', 'uniforms', 'sops', 'ai', 'logs', 'changelog'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
-if (in_array($section, ['meetings', 'carousel', 'sops', 'ai'], true) && !$isHighCommand && !employee_is_medical_board($user)) {
+if (in_array($section, ['meetings', 'carousel', 'uniforms', 'sops', 'ai'], true) && !$isHighCommand && !employee_is_medical_board($user)) {
     $section = 'tasks';
 }
 if (in_array($section, ['feedback', 'ideas'], true) && !$isHighCommand) {
@@ -468,6 +468,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $sopId = '';
             }
             $section = 'sops';
+        } elseif (in_array($action, ['save_uniform', 'upload_uniform_photos', 'delete_uniform_photo'], true)) {
+            if (!$isHighCommand) {
+                throw new RuntimeException('Only High Command can change uniforms.');
+            }
+            $uniformKind = (string) ($_POST['kind'] ?? '');
+            $uniformTarget = (string) ($_POST['target'] ?? '');
+            if ($action === 'save_uniform') {
+                uniform_save_set(
+                    $user,
+                    $uniformKind,
+                    $uniformTarget,
+                    (string) ($_POST['notes'] ?? ''),
+                    uniform_slot_inputs_from_post($_POST)
+                );
+                $flash = 'Uniform saved.';
+                audit_log('Saved uniform', 'Saved the ' . uniform_target_label($uniformKind, $uniformTarget) . ' uniform.');
+            } elseif ($action === 'upload_uniform_photos') {
+                $saved = save_uniform_photos($_FILES['photos'] ?? [], $uniformKind, $uniformTarget, (string) ($_POST['gender'] ?? ''), (int) $user['id']);
+                $flash = $saved === 1 ? 'Uniform photo uploaded.' : $saved . ' uniform photos uploaded.';
+                audit_log('Uploaded uniform photo', $flash);
+            } else {
+                delete_uniform_photo((int) ($_POST['photo_id'] ?? 0));
+                $flash = 'Uniform photo deleted.';
+                audit_log('Deleted uniform photo', 'Deleted a uniform photo.');
+            }
+            $section = 'uniforms';
+            $_GET['kind'] = $uniformKind;
+            $_GET['target'] = $uniformTarget;
         } elseif ($action === 'upload_carousel' || $action === 'delete_carousel') {
             if (!$isHighCommand) {
                 throw new RuntimeException('Only High Command can change carousel photos.');
@@ -583,6 +611,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: admin.php?section=carousel');
             exit;
         }
+        if ($error === '' && $section === 'uniforms' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            $uniformKind = (string) ($_GET['kind'] ?? $_POST['kind'] ?? 'rank');
+            $uniformTarget = (string) ($_GET['target'] ?? $_POST['target'] ?? '');
+            header('Location: admin.php?section=uniforms&kind=' . rawurlencode($uniformKind) . '&target=' . rawurlencode($uniformTarget));
+            exit;
+        }
         if ($error === '' && $section === 'notices' && $flash !== '') {
             $_SESSION['admin_flash'] = $flash;
             header('Location: admin.php?section=notices');
@@ -609,6 +644,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (in_array($action, ['upload_carousel', 'delete_carousel'], true) && $isHighCommand) {
             $section = 'carousel';
+        }
+        if (in_array($action, ['save_uniform', 'upload_uniform_photos', 'delete_uniform_photo'], true) && $isHighCommand) {
+            $section = 'uniforms';
+            $_GET['kind'] = (string) ($_POST['kind'] ?? 'rank');
+            $_GET['target'] = (string) ($_POST['target'] ?? '');
         }
         if (in_array($action, ['add_notice', 'delete_notice'], true) && $isHighCommand) {
             $section = 'notices';
@@ -779,6 +819,28 @@ $removedEmployees = array_values(array_filter(
 usort($removedEmployees, static fn(array $a, array $b): int => strcasecmp((string) $a['name'], (string) $b['name']));
 $meetingNotes = meeting_notes_all();
 $carouselPhotos = carousel_photos_all();
+$uniformKind = (string) ($_GET['kind'] ?? 'rank');
+$uniformTargets = uniform_targets();
+if (!isset($uniformTargets[$uniformKind])) {
+    $uniformKind = 'rank';
+}
+$uniformTarget = (string) ($_GET['target'] ?? '');
+if ($uniformTarget === '' || !isset($uniformTargets[$uniformKind][$uniformTarget])) {
+    $uniformTarget = (string) array_key_first($uniformTargets[$uniformKind]);
+}
+$uniformSet = $section === 'uniforms' ? uniform_set($uniformKind, $uniformTarget) : null;
+if ($error !== '' && (string) ($_POST['action'] ?? '') === 'save_uniform' && is_array($uniformSet)) {
+    $uniformSet['notes'] = (string) ($_POST['notes'] ?? '');
+    foreach (uniform_genders() as $gender => $label) {
+        $uniformSet['variants'][$gender]['slots'] = uniform_slot_input_from_post($_POST, $gender);
+    }
+}
+$uniformAdminRows = [];
+if (is_array($uniformSet)) {
+    foreach (uniform_genders() as $gender => $label) {
+        $uniformAdminRows[$gender] = uniform_admin_slot_rows($uniformSet['variants'][$gender]['slots']);
+    }
+}
 $portalNotices = $section === 'notices' ? portal_notices_all() : [];
 $forgottenClockOuts = $section === 'hours' ? forgotten_clock_outs() : [];
 $feedbackSurveys = $section === 'feedback' ? feedback_surveys_for_command() : [];
@@ -2011,6 +2073,116 @@ render_header('Admin', 'admin', $user, $section);
             </article>
           <?php endforeach; ?>
         <?php endif; ?>
+      </div>
+    <?php elseif ($section === 'uniforms'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">High Command</p>
+          <h2>Uniforms</h2>
+        </div>
+        <p><?= h($uniformSet['label']) ?></p>
+      </div>
+      <p class="muted">Set a uniform for each rank and each certification. Staff see male and female vertical photos and clothing category, number, and variant on the Uniform page.</p>
+
+      <div class="chip-row admin-tabs">
+        <?php foreach ($uniformTargets['rank'] as $targetKey => $targetLabel): ?>
+          <a class="chip<?= $uniformKind === 'rank' && $uniformTarget === $targetKey ? ' active' : '' ?>" href="admin.php?section=uniforms&amp;kind=rank&amp;target=<?= h($targetKey) ?>"><?= h($targetLabel) ?></a>
+        <?php endforeach; ?>
+      </div>
+      <div class="chip-row admin-tabs">
+        <?php foreach ($uniformTargets['cert'] as $targetKey => $targetLabel): ?>
+          <a class="chip<?= $uniformKind === 'cert' && $uniformTarget === $targetKey ? ' active' : '' ?>" href="admin.php?section=uniforms&amp;kind=cert&amp;target=<?= h($targetKey) ?>"><?= h($targetLabel) ?></a>
+        <?php endforeach; ?>
+      </div>
+
+      <div class="uniform-admin-wrap">
+      <?php if ($canEdit): ?>
+        <?php require dirname(__DIR__) . '/includes/uniform-gender-switch.php'; ?>
+        <form class="panel form admin-add" method="post">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="save_uniform">
+          <input type="hidden" name="kind" value="<?= h($uniformKind) ?>">
+          <input type="hidden" name="target" value="<?= h($uniformTarget) ?>">
+          <h2><?= h($uniformSet['label']) ?> clothing</h2>
+          <p class="muted">For each body part, enter a category, number, and variant. Use the slider to switch between male and female. Leave a part blank to skip it. Variant defaults to 0.</p>
+          <label>Notes
+            <textarea name="notes" maxlength="2000" rows="4" placeholder="Optional notes for this uniform."><?= h((string) $uniformSet['notes']) ?></textarea>
+          </label>
+          <?php foreach (uniform_genders() as $gender => $genderLabel): ?>
+            <div class="uniform-admin-gender" data-uniform-gender="<?= h($gender) ?>">
+            <h3><?= h($genderLabel) ?></h3>
+            <div class="uniform-admin-slots">
+              <?php foreach (uniform_body_parts() as $part => $partLabel): ?>
+                <?php $slot = $uniformAdminRows[$gender][$part] ?? uniform_empty_slot(); ?>
+                <div class="uniform-admin-slot">
+                  <p class="uniform-admin-part"><?= h($partLabel) ?></p>
+                  <label>Category
+                    <input type="text" name="<?= h($gender) ?>[<?= h($part) ?>][category]" maxlength="80" value="<?= h((string) ($slot['category'] ?? '')) ?>">
+                  </label>
+                  <label>Number
+                    <input type="number" name="<?= h($gender) ?>[<?= h($part) ?>][number]" min="0" max="99999" inputmode="numeric" value="<?= ($slot['number'] ?? '') === '' ? '' : h((string) $slot['number']) ?>">
+                  </label>
+                  <label>Variant
+                    <input type="number" name="<?= h($gender) ?>[<?= h($part) ?>][variant]" min="0" max="99999" inputmode="numeric" value="<?= ($slot['variant'] ?? '') === '' ? '' : h((string) $slot['variant']) ?>">
+                  </label>
+                </div>
+              <?php endforeach; ?>
+            </div>
+            </div>
+          <?php endforeach; ?>
+          <button class="btn btn-primary" type="submit">Save uniform</button>
+        </form>
+
+        <form class="panel form admin-add" method="post" enctype="multipart/form-data">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="upload_uniform_photos">
+          <input type="hidden" name="kind" value="<?= h($uniformKind) ?>">
+          <input type="hidden" name="target" value="<?= h($uniformTarget) ?>">
+          <h2>Upload photos</h2>
+          <p class="muted">Use vertical PNG, JPG, GIF, or WEBP files up to 2 MB each.</p>
+          <label>Version
+            <select name="gender" required>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+            </select>
+          </label>
+          <label>Photos
+            <input type="file" name="photos[]" accept="image/png,image/jpeg,image/gif,image/webp" multiple required>
+          </label>
+          <button class="btn btn-primary" type="submit">Upload photos</button>
+        </form>
+      <?php else: ?>
+        <?php require dirname(__DIR__) . '/includes/uniform-gender-switch.php'; ?>
+        <p class="muted">Medical Board can view uniforms. High Command edits the photos and clothing options.</p>
+        <?php $set = $uniformSet; ?>
+        <?php require dirname(__DIR__) . '/includes/uniform-card.php'; ?>
+      <?php endif; ?>
+
+      <?php if ($canEdit): ?>
+        <?php foreach (uniform_genders() as $gender => $genderLabel): ?>
+          <div class="uniform-admin-photos" data-uniform-gender="<?= h($gender) ?>">
+            <h3><?= h($genderLabel) ?> photos</h3>
+            <?php if (!$uniformSet['variants'][$gender]['photos']): ?>
+              <p class="empty-note">No <?= h(strtolower($genderLabel)) ?> photos have been uploaded for this uniform yet.</p>
+            <?php else: ?>
+              <?php foreach ($uniformSet['variants'][$gender]['photos'] as $photo): ?>
+                <article class="panel uniform-admin-photo">
+                  <img src="<?= h($photo['url']) ?>" alt="<?= h($uniformSet['label'] . ' ' . $genderLabel . ' uniform') ?>">
+                  <p class="muted"><?= h($photo['original_name'] !== '' ? $photo['original_name'] : $photo['filename']) ?></p>
+                  <form method="post" onsubmit="return confirm('Delete this uniform photo?');">
+                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                    <input type="hidden" name="action" value="delete_uniform_photo">
+                    <input type="hidden" name="kind" value="<?= h($uniformKind) ?>">
+                    <input type="hidden" name="target" value="<?= h($uniformTarget) ?>">
+                    <input type="hidden" name="photo_id" value="<?= h((string) $photo['id']) ?>">
+                    <button class="btn btn-secondary" type="submit">Delete photo</button>
+                  </form>
+                </article>
+              <?php endforeach; ?>
+            <?php endif; ?>
+          </div>
+        <?php endforeach; ?>
+      <?php endif; ?>
       </div>
     <?php elseif ($section === 'sops'): ?>
       <div class="section-head">

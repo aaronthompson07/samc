@@ -307,7 +307,7 @@ function migrate_roster_assignments(array $employees): array
 
 function store_boot_key(): string
 {
-    return 'portal_boot_voice';
+    return 'portal_boot_uniform_mf';
 }
 
 function store_ensure(): void
@@ -328,6 +328,10 @@ function store_ensure(): void
     $carouselMedia = STORAGE_PATH . DIRECTORY_SEPARATOR . 'carousel';
     if (!is_dir($carouselMedia)) {
         mkdir($carouselMedia, 0775, true);
+    }
+    $uniformMedia = STORAGE_PATH . DIRECTORY_SEPARATOR . 'uniforms';
+    if (!is_dir($uniformMedia)) {
+        mkdir($uniformMedia, 0775, true);
     }
 
     db_install();
