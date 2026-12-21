@@ -324,7 +324,7 @@ render_header('Timeclock', 'timeclock', $user);
       </div>
       <p><?= h(number_format($monthPtHours, 2)) ?> hours</p>
     </div>
-    <p class="muted">Prime time is 7:00 PM to 10:00 PM Eastern. A punch is listed here when it clocks in, clocks out, or runs during that window. Only the time inside the window counts as PT hours.</p>
+    <p class="muted">Prime time is <?= h(prime_time_window_label()) ?> Eastern. A punch is listed here when it clocks in, clocks out, or runs during that window. Only the time inside the window counts as PT hours.</p>
     <?php if (!$primeTimeEntries): ?>
       <p class="empty-note">No prime time punches recorded for this month.</p>
     <?php else: ?>

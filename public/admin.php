@@ -161,6 +161,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['admin_flash'] = 'Minimum hours for a bonus updated.';
             header('Location: admin.php?section=bonus-scales');
             exit;
+        } elseif ($action === 'save_prime_time') {
+            $section = 'bonus-scales';
+            save_prime_time_window((string) ($_POST['prime_time_start'] ?? ''), (string) ($_POST['prime_time_end'] ?? ''));
+            audit_log('Updated prime time hours', 'Set prime time to ' . prime_time_window_label() . ' Eastern.');
+            $_SESSION['admin_flash'] = 'Prime time hours updated.';
+            header('Location: admin.php?section=bonus-scales');
+            exit;
         } elseif ($action === 'save_commission_percent') {
             $section = 'commission-setup';
             save_commission_percent((string) ($_POST['percent'] ?? ''));
@@ -585,7 +592,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $section = 'notes';
             $_GET['notes_for'] = (string) ($_POST['employee_id'] ?? '');
         }
-        if (in_array($action, ['add_bonus_scale', 'edit_bonus_scale', 'delete_bonus_scale', 'save_eom_bonus', 'save_bonus_min_hours'], true)) {
+        if (in_array($action, ['add_bonus_scale', 'edit_bonus_scale', 'delete_bonus_scale', 'save_eom_bonus', 'save_bonus_min_hours', 'save_prime_time'], true)) {
             $section = 'bonus-scales';
         }
         if (in_array($action, ['save_commission_percent', 'add_commission_item', 'edit_commission_item', 'delete_commission_item'], true)) {
@@ -668,6 +675,8 @@ $bonusReportHours = array_sum(array_column($bonusReport, 'hours'));
 $bonusReportPtHours = array_sum(array_column($bonusReport, 'pt_hours'));
 $eomBonusAmount = eom_bonus_amount();
 $bonusMinHours = bonus_min_hours();
+$primeTimeWindow = prime_time_window();
+$primeTimeLabel = prime_time_window_label();
 $commissionPercent = commission_percent();
 $commissionItems = commission_items_all();
 $commissionSubmissions = commission_submissions_all();
@@ -984,7 +993,7 @@ render_header('Admin', 'admin', $user, $section);
         <div class="stat"><strong><?= h(number_format($reportHours, 2)) ?></strong><span>Total hours</span></div>
         <div class="stat"><strong><?= h(number_format($reportPtHours, 2)) ?></strong><span>PT hours</span></div>
       </div>
-      <p class="muted">PT hours are prime time hours from 7:00 PM to 10:00 PM Eastern. A punch counts when it clocks in, clocks out, or runs during that window. Click a name to review that person’s punches.</p>
+      <p class="muted">PT hours are prime time hours from <?= h($primeTimeLabel) ?> Eastern. A punch counts when it clocks in, clocks out, or runs during that window. Click a name to review that person’s punches.</p>
       <div class="chip-row">
         <?php foreach ($groups as $key => $label): ?>
           <a class="chip" href="#hours-<?= h($key) ?>"><?= h($label) ?></a>
@@ -1159,6 +1168,27 @@ render_header('Admin', 'admin', $user, $section);
           </form>
         <?php else: ?>
           <p class="hours-cell"><?= h(format_bonus_hours($bonusMinHours)) ?> hours</p>
+        <?php endif; ?>
+      </section>
+      <section class="panel form bonus-scale-add">
+        <h2>Prime time hours</h2>
+        <p class="muted">Prime time is the Eastern window used for PT hours on the timeclock, hours report, dashboard, and PT bonus. The default is 7:00 PM to 10:00 PM. Changing it recalculates PT hours from existing punches.</p>
+        <?php if ($canEdit): ?>
+          <form method="post" class="form">
+            <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="save_prime_time">
+            <div class="form-row">
+              <label>Start
+                <input type="time" name="prime_time_start" required value="<?= h($primeTimeWindow['start']) ?>">
+              </label>
+              <label>End
+                <input type="time" name="prime_time_end" required value="<?= h($primeTimeWindow['end']) ?>">
+              </label>
+            </div>
+            <button class="btn btn-primary" type="submit">Save prime time</button>
+          </form>
+        <?php else: ?>
+          <p class="hours-cell"><?= h($primeTimeLabel) ?> Eastern</p>
         <?php endif; ?>
       </section>
       <section class="panel form bonus-scale-add">

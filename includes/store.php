@@ -3072,6 +3072,96 @@ function hours_between(?string $start, ?string $end): float
     return round($seconds / 3600, 2);
 }
 
+function prime_time_default_window(): array
+{
+    return [
+        'start' => '19:00',
+        'end' => '22:00',
+    ];
+}
+
+function prime_time_parse_clock(string $value): ?array
+{
+    $value = trim($value);
+    if (!preg_match('/^(\d{1,2}):(\d{2})(?::\d{2})?$/', $value, $matches)) {
+        return null;
+    }
+    $hour = (int) $matches[1];
+    $minute = (int) $matches[2];
+    if ($hour > 23 || $minute > 59) {
+        return null;
+    }
+    return [$hour, $minute];
+}
+
+function prime_time_clock_value(int $hour, int $minute): string
+{
+    return sprintf('%02d:%02d', $hour, $minute);
+}
+
+function prime_time_window(): array
+{
+    static $window = null;
+    if (is_array($window)) {
+        return $window;
+    }
+
+    $defaults = prime_time_default_window();
+    $stmt = db()->prepare('SELECT name, value FROM store_meta WHERE name IN (?, ?)');
+    $stmt->execute(['prime_time_start', 'prime_time_end']);
+    $saved = [];
+    foreach ($stmt as $row) {
+        $saved[(string) $row['name']] = (string) $row['value'];
+    }
+
+    $start = prime_time_parse_clock($saved['prime_time_start'] ?? '') ?? prime_time_parse_clock($defaults['start']);
+    $end = prime_time_parse_clock($saved['prime_time_end'] ?? '') ?? prime_time_parse_clock($defaults['end']);
+    if ($start === null || $end === null || ($end[0] * 60 + $end[1]) <= ($start[0] * 60 + $start[1])) {
+        $start = prime_time_parse_clock($defaults['start']);
+        $end = prime_time_parse_clock($defaults['end']);
+    }
+
+    $window = [
+        'start' => prime_time_clock_value($start[0], $start[1]),
+        'end' => prime_time_clock_value($end[0], $end[1]),
+        'start_hour' => $start[0],
+        'start_minute' => $start[1],
+        'end_hour' => $end[0],
+        'end_minute' => $end[1],
+    ];
+    return $window;
+}
+
+function prime_time_window_label(): string
+{
+    $window = prime_time_window();
+    $start = (new DateTimeImmutable('today', app_timezone()))->setTime($window['start_hour'], $window['start_minute']);
+    $end = (new DateTimeImmutable('today', app_timezone()))->setTime($window['end_hour'], $window['end_minute']);
+    return $start->format('g:i A') . ' to ' . $end->format('g:i A');
+}
+
+function save_prime_time_window(string $start, string $end): array
+{
+    $startClock = prime_time_parse_clock($start);
+    $endClock = prime_time_parse_clock($end);
+    if ($startClock === null || $endClock === null) {
+        throw new RuntimeException('Enter a prime time start and end.');
+    }
+    if (($endClock[0] * 60 + $endClock[1]) <= ($startClock[0] * 60 + $startClock[1])) {
+        throw new RuntimeException('Prime time must end after it starts.');
+    }
+
+    $startValue = prime_time_clock_value($startClock[0], $startClock[1]);
+    $endValue = prime_time_clock_value($endClock[0], $endClock[1]);
+    $stmt = db()->prepare('INSERT INTO store_meta (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)');
+    $stmt->execute(['prime_time_start', $startValue]);
+    $stmt->execute(['prime_time_end', $endValue]);
+    return [
+        'start' => $startValue,
+        'end' => $endValue,
+    ];
+}
+
 function prime_time_hours(?string $start, ?string $end): float
 {
     if (!$start) {
@@ -3088,13 +3178,14 @@ function prime_time_hours(?string $start, ?string $end): float
 
     $from = $from->setTimezone(app_timezone());
     $to = $to->setTimezone(app_timezone());
+    $window = prime_time_window();
     $seconds = 0;
     $day = $from->setTime(0, 0);
     $lastDay = $to->setTime(0, 0);
 
     while ($day <= $lastDay) {
-        $windowStart = $day->setTime(19, 0);
-        $windowEnd = $day->setTime(22, 0);
+        $windowStart = $day->setTime($window['start_hour'], $window['start_minute']);
+        $windowEnd = $day->setTime($window['end_hour'], $window['end_minute']);
         $overlapStart = $from > $windowStart ? $from : $windowStart;
         $overlapEnd = $to < $windowEnd ? $to : $windowEnd;
         if ($overlapEnd > $overlapStart) {

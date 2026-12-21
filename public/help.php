@@ -121,7 +121,7 @@ if ($isPatient) {
             <ul>
               <li>Home shows last month’s Employee of the Month, the current lottery winner, the photo carousel, your duty status, and your hours for this month.</li>
               <li>The lottery winner shows the player name and in-city phone number after High Command runs the draw.</li>
-              <li>Hours include regular hours and prime time hours from 7:00 PM to 10:00 PM Eastern.</li>
+              <li>Hours include regular hours and prime time hours. High Command sets the prime time window in Admin. The default is 7:00 PM to 10:00 PM Eastern.</li>
             </ul>
           </article>
 
@@ -149,7 +149,7 @@ if ($isPatient) {
             <h2>Timeclock</h2>
             <ul>
               <li>Clock in when you take duty and clock out before you leave. You can only have one open punch at a time.</li>
-              <li>The monthly sheet lists your punches, total hours, and prime time hours.</li>
+              <li>The monthly sheet lists your punches, total hours, and prime time hours for the current prime time window.</li>
               <li>If you missed a punch or need a correction, add or edit it and write a reason of at least 8 characters.</li>
               <li>While an approved LOA is active, you cannot clock in, clock out, or edit punches.</li>
             </ul>
@@ -279,7 +279,7 @@ if ($isPatient) {
                 <li>Track tasks holds the FTO and certification checklists, including Lemon.</li>
                 <li>Hours report shows monthly hours and prime time hours by group. Open a name to review punches. High Command can edit a punch with a reason.</li>
                 <li>Monthly bonuses lists staff who earned a bonus. High Command marks each bonus paid or unpaid.</li>
-                <li>Bonus scales sets hours and PT payouts, the Employee of the Month amount, and the minimum hours required for any bonus.</li>
+                <li>Bonus scales sets hours and PT payouts, the Employee of the Month amount, the minimum hours required for any bonus, and the prime time window used for PT hours.</li>
                 <li>Commission setup sets the commission percent and catalog items. Commissions lists submitted batches. High Command marks them paid or unpaid.</li>
                 <li>Lottery lists the open ticket receipts. High Command runs the draw, posts the winner on Home, and clears the entries for the next month.</li>
                 <li>Logs records who did what and when. Certifications lets High Command add or remove certs. Roster is where staff are added, moved, or removed.</li>

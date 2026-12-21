@@ -42,6 +42,7 @@ function changelog_history(): array
         ['1.0.35', '2026-12-20', 'FTO record claims', 'Let FTOs claim a training record so the board and trainee checklist show who is training that person.'],
         ['1.0.36', '2026-12-20', 'Lottery', 'Added lottery ticket entry at $5,000 each, a High Command draw weighted by tickets purchased, and the winner name and in-city phone on Home.'],
         ['1.0.37', '2026-12-20', 'Header duty status', 'Made the On duty and Off duty status in the header open the timeclock.'],
+        ['1.0.38', '2026-12-20', 'Prime time setting', 'Added an Admin setting for the prime time window used to calculate PT hours.'],
     ];
 }
 
