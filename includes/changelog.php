@@ -40,6 +40,8 @@ function changelog_history(): array
         ['1.0.33', '2026-12-20', 'Lemon certification', 'Added the Lemon track and opened a Lemon certification request automatically when someone is added to CNA.'],
         ['1.0.34', '2026-12-20', 'CNA Lemon promotion', 'Promoted CNAs to Registered Nurse 14 days after Lemon certification, and flagged CNA roster boxes yellow if Lemon is still incomplete after 30 days.'],
         ['1.0.35', '2026-12-20', 'FTO record claims', 'Let FTOs claim a training record so the board and trainee checklist show who is training that person.'],
+        ['1.0.36', '2026-12-20', 'Lottery', 'Added lottery ticket entry at $5,000 each, a High Command draw weighted by tickets purchased, and the winner name and in-city phone on Home.'],
+        ['1.0.37', '2026-12-20', 'Header duty status', 'Made the On duty and Off duty status in the header open the timeclock.'],
     ];
 }
 

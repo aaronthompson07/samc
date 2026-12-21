@@ -12,7 +12,7 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'loa', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'lottery', 'certs', 'roster', 'approvals', 'loa', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
@@ -494,6 +494,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 audit_log('Deleted meeting notes', 'Deleted meeting notes.');
             }
             $section = 'meetings';
+        } elseif ($action === 'draw_lottery') {
+            $section = 'lottery';
+            if (empty($_POST['confirm_draw'])) {
+                throw new RuntimeException('Confirm that you want to run the lottery and clear the entries.');
+            }
+            $winner = draw_lottery($user);
+            $_SESSION['admin_flash'] = 'Lottery winner: ' . $winner['player_name'] . ' · ' . $winner['phone'] . '. Entries were cleared for the next month.';
+            audit_log(
+                'Ran lottery',
+                'Drew ' . $winner['player_name'] . ' (' . $winner['phone'] . ') from ' . $winner['ticket_total'] . ' ticket' . ($winner['ticket_total'] === 1 ? '' : 's') . ' and cleared the lottery entries.'
+            );
+            header('Location: admin.php?section=lottery');
+            exit;
         } elseif ($action === 'add_changelog_entry') {
             if (!$isHighCommand) {
                 throw new RuntimeException('Only High Command can add change log entries.');
@@ -583,6 +596,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (in_array($action, ['mark_commission_paid', 'mark_commission_unpaid'], true)) {
             $section = 'commissions';
+        }
+        if ($action === 'draw_lottery') {
+            $section = 'lottery';
         }
         if ($action === 'edit_punch') {
             $section = 'hours';
@@ -703,6 +719,9 @@ foreach ($groups as $groupKey => $groupLabel) {
 }
 $pendingClaims = roster_claim_requests_pending();
 $pendingLoas = loa_requests_pending();
+$lotteryEntries = $section === 'lottery' ? lottery_entries_all() : [];
+$lotteryTotals = lottery_totals($lotteryEntries);
+$lotteryWinner = $section === 'lottery' ? lottery_current_winner() : null;
 $loaHistory = array_values(array_filter(
     loa_requests_all(),
     static fn(array $request): bool => ($request['status'] ?? '') !== 'pending'
@@ -1498,6 +1517,79 @@ render_header('Admin', 'admin', $user, $section);
           </div>
         <?php endif; ?>
       <?php endif; ?>
+
+    <?php elseif ($section === 'lottery'): ?>
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Lottery</p>
+          <h2>Ticket draw</h2>
+          <p class="muted">Each ticket is <?= h(format_lottery_money(lottery_ticket_price())) ?>. A receipt with 5 tickets gets 5 chances. Running the lottery picks one ticket at random, posts that player on Home, and clears every entry.</p>
+        </div>
+      </div>
+      <?php if ($lotteryWinner): ?>
+        <div class="eom-banner lottery-banner">
+          <p class="eyebrow">Current lottery winner</p>
+          <h2><?= h($lotteryWinner['player_name']) ?></h2>
+          <p><?= h($lotteryWinner['phone']) ?></p>
+          <p class="muted">Drawn <?= h(format_stamp($lotteryWinner['drawn_at'])) ?> from <?= h((string) $lotteryWinner['ticket_total']) ?> ticket<?= $lotteryWinner['ticket_total'] === 1 ? '' : 's' ?>.</p>
+        </div>
+      <?php endif; ?>
+      <div class="stat-row compact three">
+        <div class="stat"><strong><?= h((string) $lotteryTotals['entries']) ?></strong><span>Open receipts</span></div>
+        <div class="stat"><strong><?= h((string) $lotteryTotals['tickets']) ?></strong><span>Tickets in the draw</span></div>
+        <div class="stat"><strong><?= h(format_lottery_money((int) $lotteryTotals['amount'])) ?></strong><span>Ticket sales</span></div>
+      </div>
+      <?php if ($canEdit): ?>
+        <form method="post" class="panel form lottery-draw">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="draw_lottery">
+          <h2>Run the lottery</h2>
+          <p class="muted">This picks one winner from every ticket purchased, shows that player on Home, and wipes the current entries.</p>
+          <label class="check-inline">
+            <input type="checkbox" name="confirm_draw" value="1" required>
+            Confirm the draw and clear this month’s entries
+          </label>
+          <button class="btn btn-primary" type="submit" <?= $lotteryTotals['tickets'] < 1 ? 'disabled' : '' ?>>Run lottery</button>
+        </form>
+      <?php else: ?>
+        <p class="muted">Medical Board can view the lottery. High Command runs the draw.</p>
+      <?php endif; ?>
+      <section class="panel">
+        <h2>Open lottery receipts</h2>
+        <?php if (!$lotteryEntries): ?>
+          <p class="empty-note">No lottery receipts are waiting for a draw.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="punch-table">
+              <thead>
+                <tr>
+                  <th>Receipt</th>
+                  <th>Player</th>
+                  <th>Phone</th>
+                  <th>Tickets</th>
+                  <th>Amount</th>
+                  <th>Entered by</th>
+                  <th>Submitted</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($lotteryEntries as $entry): ?>
+                  <?php $enteredBy = employee_by_id((int) $entry['employee_id']); ?>
+                  <tr>
+                    <td><?= h($entry['receipt_id']) ?></td>
+                    <td><?= h($entry['player_name']) ?></td>
+                    <td><?= h($entry['phone']) ?></td>
+                    <td><?= h((string) $entry['tickets']) ?></td>
+                    <td><?= h(format_lottery_money((int) $entry['amount'])) ?></td>
+                    <td><?= h($enteredBy ? $enteredBy['name'] . ' · ' . employee_identifier($enteredBy) : '—') ?></td>
+                    <td><?= h(format_stamp($entry['submitted_at'])) ?></td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </section>
 
     <?php elseif ($section === 'certs'): ?>
       <div class="section-head">

@@ -409,6 +409,36 @@ function db_install(): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS lottery_entries (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            receipt_id VARCHAR(40) NOT NULL,
+            player_name VARCHAR(120) NOT NULL,
+            phone VARCHAR(40) NOT NULL,
+            tickets INT UNSIGNED NOT NULL,
+            month_key CHAR(7) NOT NULL,
+            submitted_at VARCHAR(32) NOT NULL,
+            UNIQUE KEY receipt_id (receipt_id),
+            INDEX (employee_id),
+            INDEX (month_key)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS lottery_winners (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            month_key CHAR(7) NOT NULL,
+            entry_id INT UNSIGNED NOT NULL,
+            receipt_id VARCHAR(40) NOT NULL,
+            player_name VARCHAR(120) NOT NULL,
+            phone VARCHAR(40) NOT NULL,
+            tickets INT UNSIGNED NOT NULL,
+            ticket_total INT UNSIGNED NOT NULL,
+            drawn_at VARCHAR(32) NOT NULL,
+            drawn_by INT UNSIGNED NULL,
+            INDEX (drawn_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+    $pdo->exec(
         'CREATE TABLE IF NOT EXISTS loa_requests (
             id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             employee_id INT UNSIGNED NOT NULL,

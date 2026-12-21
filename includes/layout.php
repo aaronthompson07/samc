@@ -62,7 +62,7 @@ function render_header(string $title, string $active, array $user, string $admin
         <?php if ($onLoa): ?>
           <span class="duty-pill loa">LOA</span>
         <?php elseif (!$unclaimed): ?>
-          <span class="duty-pill <?= $open ? 'on' : 'off' ?>"><?= $open ? 'On duty' : 'Off duty' ?></span>
+          <a class="duty-pill <?= $open ? 'on' : 'off' ?>" href="timeclock.php" aria-label="<?= $open ? 'On duty. Open timeclock' : 'Off duty. Open timeclock' ?>"><?= $open ? 'On duty' : 'Off duty' ?></a>
         <?php endif; ?>
         <a class="nav-cta" href="logout.php">Sign out</a>
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
@@ -83,6 +83,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="admin.php?section=bonus-scales" <?= $adminSection === 'bonus-scales' ? 'aria-current="page"' : '' ?>>Bonus scales</a>
           <a href="admin.php?section=commission-setup" <?= $adminSection === 'commission-setup' ? 'aria-current="page"' : '' ?>>Commission setup</a>
           <a href="admin.php?section=commissions" <?= $adminSection === 'commissions' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Commissions', $unpaidCommissionCount)) ?></a>
+          <a href="admin.php?section=lottery" <?= $adminSection === 'lottery' ? 'aria-current="page"' : '' ?>>Lottery</a>
           <a href="admin.php?section=logs" <?= $adminSection === 'logs' ? 'aria-current="page"' : '' ?>>Logs</a>
           <a href="admin.php?section=changelog" <?= $adminSection === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
           <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
@@ -126,6 +127,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <?php endif; ?>
           <a href="reports.php" <?= $active === 'reports' ? 'aria-current="page"' : '' ?>>Reports</a>
           <a href="commissions.php" <?= $active === 'commissions' ? 'aria-current="page"' : '' ?>>Commissions</a>
+          <a href="lottery.php" <?= $active === 'lottery' ? 'aria-current="page"' : '' ?>>Lottery</a>
           <a href="changelog.php" <?= $active === 'changelog' ? 'aria-current="page"' : '' ?>>Change log</a>
           <a href="help.php" <?= $active === 'help' ? 'aria-current="page"' : '' ?>>Help</a>
           <?php if (employee_can_view_psych($user)): ?>

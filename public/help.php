@@ -60,6 +60,7 @@ if ($isPatient) {
           <?php if ($canFto): ?><a href="#fto">FTO</a><?php endif; ?>
           <a href="#reports">Reports</a>
           <a href="#commissions">Commissions</a>
+          <a href="#lottery">Lottery</a>
           <?php if ($canPsych): ?><a href="#psych">Psych</a><?php endif; ?>
           <?php if ($canAdmin): ?><a href="#admin">Admin</a><?php endif; ?>
         <?php endif; ?>
@@ -99,7 +100,7 @@ if ($isPatient) {
           <h2>Header and menu</h2>
           <ul>
             <li>The left menu opens each section. On a phone, use the menu button in the header.</li>
-            <li>On duty / Off duty shows whether you currently have an open timeclock punch. If you are on an approved LOA, the header shows LOA instead.</li>
+            <li>On duty / Off duty shows whether you currently have an open timeclock punch. Click that status to open the timeclock. If you are on an approved LOA, the header shows LOA instead.</li>
             <li>A number in parentheses means work is waiting: unpaid bonuses or commissions, pending LOA requests, open FTOs, or unread psych notes.</li>
             <li>Vote shows <strong>!</strong> when you still need to vote this month, and a checkbox when you already voted.</li>
           </ul>
@@ -118,7 +119,8 @@ if ($isPatient) {
           <article class="panel" id="home">
             <h2>Home</h2>
             <ul>
-              <li>Home shows last month’s Employee of the Month, the photo carousel, your duty status, and your hours for this month.</li>
+              <li>Home shows last month’s Employee of the Month, the current lottery winner, the photo carousel, your duty status, and your hours for this month.</li>
+              <li>The lottery winner shows the player name and in-city phone number after High Command runs the draw.</li>
               <li>Hours include regular hours and prime time hours from 7:00 PM to 10:00 PM Eastern.</li>
             </ul>
           </article>
@@ -240,6 +242,19 @@ if ($isPatient) {
             </ul>
           </article>
 
+          <article class="panel" id="lottery">
+            <h2>Lottery</h2>
+            <ul>
+              <li>Enter the receipt ID like LSA 496 909 120 79, the player name, the in-city phone number, and how many tickets they bought.</li>
+              <li>Each ticket is $5,000. If a player buys 5 tickets, that receipt gets 5 chances in the draw.</li>
+              <li>Duplicate receipt IDs are blocked until High Command runs the lottery.</li>
+              <li>After the draw, the winner’s name and in-city phone number appear on Home, and the ticket entries are cleared for the next month.</li>
+              <?php if ($isMedicalBoard): ?>
+                <li>Medical Board can view the lottery. Ticket entry stays with SAMC staff.</li>
+              <?php endif; ?>
+            </ul>
+          </article>
+
           <?php if ($canPsych): ?>
             <article class="panel" id="psych">
               <h2>Psych</h2>
@@ -266,6 +281,7 @@ if ($isPatient) {
                 <li>Monthly bonuses lists staff who earned a bonus. High Command marks each bonus paid or unpaid.</li>
                 <li>Bonus scales sets hours and PT payouts, the Employee of the Month amount, and the minimum hours required for any bonus.</li>
                 <li>Commission setup sets the commission percent and catalog items. Commissions lists submitted batches. High Command marks them paid or unpaid.</li>
+                <li>Lottery lists the open ticket receipts. High Command runs the draw, posts the winner on Home, and clears the entries for the next month.</li>
                 <li>Logs records who did what and when. Certifications lets High Command add or remove certs. Roster is where staff are added, moved, or removed.</li>
                 <li>Pending approvals holds claims that need High Command. LOA holds leave requests for High Command to approve, deny, or end. Employee notes stores disciplinary notes and points.</li>
                 <?php if ($isHighCommand || $isMedicalBoard): ?>

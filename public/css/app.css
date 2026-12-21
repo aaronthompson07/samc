@@ -244,6 +244,12 @@ p { margin: 0 0 1em; }
 .duty-pill.on { background: rgba(125, 255, 255, 0.16); color: var(--cyan); }
 .duty-pill.off { background: rgba(248, 152, 200, 0.12); color: var(--pink-soft); }
 .duty-pill.loa { background: rgba(246, 231, 168, 0.2); color: #f6e7a8; }
+a.duty-pill { cursor: pointer; }
+a.duty-pill:hover { filter: brightness(1.15); }
+a.duty-pill:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
 
 .menu-toggle {
   display: none;
@@ -864,6 +870,9 @@ textarea { min-height: 110px; resize: vertical; }
   background: linear-gradient(180deg, rgba(0, 32, 80, 0.72), rgba(0, 16, 56, 0.72));
 }
 .eom-banner h2 { margin: 6px 0 8px; }
+.lottery-banner { margin-top: 18px; }
+.lottery-layout { margin-top: 22px; }
+.lottery-draw { margin: 18px 0; }
 .home-carousel { margin-top: 22px; }
 .home-carousel-stage {
   position: relative;

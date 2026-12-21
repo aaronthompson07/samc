@@ -7,6 +7,7 @@ $open = open_punch((int) $user['id']);
 $month = (new DateTimeImmutable('now'))->format('Y-m');
 $previousMonth = previous_month_key($month);
 $previousWinners = eom_results_for_month($previousMonth);
+$lotteryWinner = lottery_current_winner();
 $carouselPhotos = carousel_photos_all();
 $monthEntries = array_filter(
     timeclock_for_employee((int) $user['id']),
@@ -46,6 +47,17 @@ render_header('Home', 'dashboard', $user);
       <?php if (count($previousWinners) > 1): ?>
         <p class="muted">These staff members tied for the most votes.</p>
       <?php endif; ?>
+    <?php endif; ?>
+  </div>
+
+  <div class="wrap eom-banner lottery-banner">
+    <p class="eyebrow">Lottery winner</p>
+    <?php if (!$lotteryWinner): ?>
+      <h2>No winner posted yet</h2>
+      <p class="muted">The lottery winner appears here after High Command runs the draw.</p>
+    <?php else: ?>
+      <h2><?= h($lotteryWinner['player_name']) ?></h2>
+      <p><?= h($lotteryWinner['phone']) ?></p>
     <?php endif; ?>
   </div>
 
