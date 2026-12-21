@@ -54,6 +54,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'statement' => $statement,
                     'submitted_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
                     'status' => 'in_training',
+                    'trainer_id' => 0,
+                    'claimed_at' => '',
                     'signoffs' => [],
                     'notes' => [],
                 ];
@@ -129,6 +131,7 @@ render_header('Cert Request', 'cert-request', $user);
                 </span>
               </div>
               <p><?= h($progress['done']) ?> of <?= h($progress['total']) ?> sign-offs</p>
+              <p>Trainer: <?= h(fto_trainer_label($application)) ?></p>
               <a class="btn btn-secondary" href="fto-trainee.php?id=<?= h($application['id']) ?>">View checklist</a>
               <?php if (employee_can_remove_fto_application($user, $application)): ?>
                 <form method="post" class="form fto-remove">

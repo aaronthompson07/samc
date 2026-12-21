@@ -130,6 +130,8 @@ if ($isPatient) {
               <li>Each person shows their callsign, name, and certifications. Callsign and hours stay at the bottom of the card. Use the group chips to jump down the page.</li>
               <li>FTO, Psych, and Surgeon sit on the first certification line. Mountain, Dive, Flight, and Lemon sit on the next line.</li>
               <li>If someone is on an approved LOA, the roster hides their callsign and hours and shows LOA in the top right of the card.</li>
+              <li>A CNA roster box turns yellow if Lemon is still incomplete 30 days after they joined CNA.</li>
+              <li>Fourteen days after a CNA earns Lemon, they are promoted to Registered Nurse automatically.</li>
             </ul>
           </article>
 
@@ -195,8 +197,10 @@ if ($isPatient) {
             <ul>
               <li>Apply for FTO, Surgeon, Psych, Mountain Rescue, Dive Certification, Flight Certification, or Lemon.</li>
               <li>When someone is added to CNA, or moved into CNA, a Lemon certification request is opened automatically.</li>
+              <li>Fourteen days after Lemon is complete, a CNA is promoted to Registered Nurse automatically.</li>
               <li>Write at least 20 characters explaining why you are applying. You can only have one open request per track.</li>
               <li>After you submit, a current FTO signs off each required demonstration.</li>
+              <li>Your training card shows the FTO who claimed the record. Unclaimed means no FTO has taken it yet.</li>
               <li>You can withdraw an open request from Cert Request or the checklist. Confirm the withdrawal first.</li>
             </ul>
           </article>
@@ -206,6 +210,7 @@ if ($isPatient) {
               <h2>FTO</h2>
               <ul>
                 <li>FTO lists submitted certification requests and their progress. The menu number is the count of open requests.</li>
+                <li>A current FTO can claim an open record so everyone can see who is training that person. The claiming FTO or High Command can release the claim.</li>
                 <li>Open a trainee to review the checklist. Current FTOs can sign off demonstrated items. You cannot sign off your own request.</li>
                 <li>FTOs and High Command can add training notes without signing off a checklist item. Those notes stay on the request.</li>
                 <li>FTOs and High Command can remove a submission from the FTO board or checklist. Confirm the removal first. Removing a completed request also removes that certification.</li>

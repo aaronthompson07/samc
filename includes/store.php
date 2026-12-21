@@ -465,6 +465,8 @@ function store_ensure(): void
 
     migrate_stored_times_to_eastern();
     bonus_scales_ensure();
+    sync_cna_lemon_dates();
+    process_cna_lemon_promotions();
 }
 
 function seed_employees(): array
@@ -959,6 +961,8 @@ function add_roster_employee(array $fields): array
             'is_fto' => false,
             'email' => '',
             'google_sub' => '',
+            'cna_started_at' => $group === 'cna_cadet' ? (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s') : '',
+            'lemon_certified_at' => '',
         ];
         $employees[] = $created;
         return $employees;
@@ -1041,6 +1045,9 @@ function update_roster_group(int $employeeId, string $group): void
             $employee['callsign'] = $next;
             $employee['badge'] = $next;
             $employee['title'] = roster_title_for_assignment($group, $next);
+            if ($group === 'cna_cadet') {
+                $employee['cna_started_at'] = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+            }
             $found = true;
         }
         unset($employee);
@@ -1102,6 +1109,9 @@ function restore_roster_employee(int $employeeId): array
             $employee['callsign'] = $next;
             $employee['badge'] = $next;
             $employee['title'] = roster_title_for_assignment((string) ($employee['group'] ?? ''), $next);
+            if ((string) ($employee['group'] ?? '') === 'cna_cadet') {
+                $employee['cna_started_at'] = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+            }
             $restored = $employee;
         }
         unset($employee);
@@ -1110,6 +1120,11 @@ function restore_roster_employee(int $employeeId): array
 
     if (!$restored) {
         throw new RuntimeException('That staff member could not be found.');
+    }
+
+    if (($restored['group'] ?? '') === 'cna_cadet') {
+        ensure_lemon_cert_request($employeeId);
+        $restored = employee_by_id($employeeId) ?? $restored;
     }
 
     return $restored;
@@ -2315,6 +2330,110 @@ function fto_active_application(int $employeeId, string $track): ?array
     return null;
 }
 
+function fto_trainer(array $application): ?array
+{
+    $trainerId = (int) ($application['trainer_id'] ?? 0);
+    return $trainerId > 0 ? employee_by_id($trainerId) : null;
+}
+
+function fto_trainer_label(array $application): string
+{
+    $trainer = fto_trainer($application);
+    if ($trainer === null) {
+        return 'Unclaimed';
+    }
+    return (string) $trainer['name'] . ' · ' . employee_identifier($trainer);
+}
+
+function employee_can_claim_fto_application(array $employee, array $application): bool
+{
+    if (!employee_can_edit_portal($employee) || !employee_is_fto($employee)) {
+        return false;
+    }
+    if ((int) ($application['employee_id'] ?? 0) === (int) ($employee['id'] ?? 0)) {
+        return false;
+    }
+    if (($application['status'] ?? '') === 'withdrawn') {
+        return false;
+    }
+    $progress = fto_progress($application);
+    if (!empty($progress['complete']) || ($application['status'] ?? '') === 'complete') {
+        return false;
+    }
+    return (int) ($application['trainer_id'] ?? 0) === 0;
+}
+
+function employee_can_release_fto_application(array $employee, array $application): bool
+{
+    if (!employee_can_edit_portal($employee) || (int) ($application['trainer_id'] ?? 0) === 0) {
+        return false;
+    }
+    if (($application['status'] ?? '') === 'withdrawn') {
+        return false;
+    }
+    return (int) ($application['trainer_id'] ?? 0) === (int) ($employee['id'] ?? 0)
+        || employee_is_high_command($employee);
+}
+
+function claim_fto_application(string $applicationId, array $trainer): array
+{
+    if (!employee_can_claim_fto_application($trainer, fto_application_by_id($applicationId) ?? [])) {
+        throw new RuntimeException('You cannot claim this FTO record.');
+    }
+
+    $claimed = null;
+    store_update('fto.json', static function (array $applications) use ($applicationId, $trainer, &$claimed): array {
+        foreach ($applications as &$application) {
+            if (($application['id'] ?? '') !== $applicationId) {
+                continue;
+            }
+            if (!employee_can_claim_fto_application($trainer, $application)) {
+                throw new RuntimeException('That FTO record is already claimed.');
+            }
+            $application['trainer_id'] = (int) $trainer['id'];
+            $application['claimed_at'] = portal_stamp_now();
+            $claimed = $application;
+        }
+        unset($application);
+        return $applications;
+    });
+
+    if ($claimed === null) {
+        throw new RuntimeException('That certification request was not found.');
+    }
+    return $claimed;
+}
+
+function release_fto_application(string $applicationId, array $actor): array
+{
+    $current = fto_application_by_id($applicationId);
+    if ($current === null || !employee_can_release_fto_application($actor, $current)) {
+        throw new RuntimeException('You cannot release this FTO record.');
+    }
+
+    $released = null;
+    store_update('fto.json', static function (array $applications) use ($applicationId, $actor, &$released): array {
+        foreach ($applications as &$application) {
+            if (($application['id'] ?? '') !== $applicationId) {
+                continue;
+            }
+            if (!employee_can_release_fto_application($actor, $application)) {
+                throw new RuntimeException('You cannot release this FTO record.');
+            }
+            $application['trainer_id'] = 0;
+            $application['claimed_at'] = '';
+            $released = $application;
+        }
+        unset($application);
+        return $applications;
+    });
+
+    if ($released === null) {
+        throw new RuntimeException('That certification request was not found.');
+    }
+    return $released;
+}
+
 function employee_can_write_fto_notes(array $employee, array $application): bool
 {
     if (!employee_can_edit_portal($employee)) {
@@ -2570,6 +2689,8 @@ function ensure_lemon_cert_request(int $employeeId): ?array
             'statement' => 'Automatically registered for Lemon certification after being added to CNA.',
             'submitted_at' => (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
             'status' => 'in_training',
+            'trainer_id' => 0,
+            'claimed_at' => '',
             'signoffs' => [],
             'notes' => [],
         ];
@@ -2578,6 +2699,133 @@ function ensure_lemon_cert_request(int $employeeId): ?array
     });
 
     return $created;
+}
+
+function portal_stamp_now(): string
+{
+    return (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+}
+
+function days_since_stamp(?string $stamp): ?int
+{
+    $stamp = trim((string) $stamp);
+    if ($stamp === '') {
+        return null;
+    }
+    try {
+        $start = (new DateTimeImmutable($stamp))->setTime(0, 0);
+    } catch (Exception) {
+        return null;
+    }
+    $today = (new DateTimeImmutable('now'))->setTime(0, 0);
+    return (int) $start->diff($today)->format('%r%a');
+}
+
+function later_stamp(?string $first, ?string $second): string
+{
+    $first = trim((string) $first);
+    $second = trim((string) $second);
+    if ($first === '') {
+        return $second;
+    }
+    if ($second === '') {
+        return $first;
+    }
+    return strcmp($first, $second) >= 0 ? $first : $second;
+}
+
+function lemon_application_stamp(int $employeeId): string
+{
+    $application = fto_active_application($employeeId, 'lemon');
+    if ($application === null) {
+        return '';
+    }
+    $latest = trim((string) ($application['submitted_at'] ?? ''));
+    foreach (($application['signoffs'] ?? []) as $signoff) {
+        $signedAt = trim((string) ($signoff['signed_at'] ?? ''));
+        if ($signedAt !== '' && ($latest === '' || strcmp($signedAt, $latest) > 0)) {
+            $latest = $signedAt;
+        }
+    }
+    return $latest;
+}
+
+function employee_has_lemon_certification(array $employee): bool
+{
+    return employee_has_certification($employee, 'lemon');
+}
+
+function employee_lemon_overdue(array $employee): bool
+{
+    if (empty($employee['active']) || ($employee['group'] ?? '') !== 'cna_cadet') {
+        return false;
+    }
+    if (employee_has_lemon_certification($employee)) {
+        return false;
+    }
+    $days = days_since_stamp((string) ($employee['cna_started_at'] ?? ''));
+    return $days !== null && $days >= 30;
+}
+
+function employee_ready_for_rn_promotion(array $employee): bool
+{
+    if (empty($employee['active']) || ($employee['group'] ?? '') !== 'cna_cadet') {
+        return false;
+    }
+    if (!employee_has_lemon_certification($employee)) {
+        return false;
+    }
+    $readyFrom = later_stamp(
+        (string) ($employee['lemon_certified_at'] ?? ''),
+        (string) ($employee['cna_started_at'] ?? '')
+    );
+    $days = days_since_stamp($readyFrom);
+    return $days !== null && $days >= 14;
+}
+
+function sync_cna_lemon_dates(): void
+{
+    $now = portal_stamp_now();
+    store_update('employees.json', static function (array $employees) use ($now): array {
+        foreach ($employees as &$employee) {
+            $employeeId = (int) ($employee['id'] ?? 0);
+            if (($employee['group'] ?? '') === 'cna_cadet' && trim((string) ($employee['cna_started_at'] ?? '')) === '') {
+                $started = lemon_application_stamp($employeeId);
+                $employee['cna_started_at'] = $started !== '' ? $started : $now;
+            }
+            if (employee_has_lemon_certification($employee) && trim((string) ($employee['lemon_certified_at'] ?? '')) === '') {
+                $certified = lemon_application_stamp($employeeId);
+                $employee['lemon_certified_at'] = $certified !== '' ? $certified : $now;
+            }
+            if (!employee_has_lemon_certification($employee) && trim((string) ($employee['lemon_certified_at'] ?? '')) !== '') {
+                $employee['lemon_certified_at'] = '';
+            }
+        }
+        unset($employee);
+        return $employees;
+    });
+}
+
+function process_cna_lemon_promotions(): void
+{
+    foreach (employees_all() as $employee) {
+        if (!employee_ready_for_rn_promotion($employee)) {
+            continue;
+        }
+        $employeeId = (int) $employee['id'];
+        $fromCallsign = employee_identifier($employee);
+        try {
+            update_roster_group($employeeId, 'registered_nurse');
+        } catch (RuntimeException) {
+            continue;
+        }
+        $updated = employee_by_id($employeeId);
+        audit_log(
+            'Promoted CNA to Registered Nurse',
+            'Promoted ' . audit_staff_label($employee) . ' from ' . $fromCallsign . ' to ' . employee_identifier($updated ?? $employee) . ' 14 days after Lemon certification.',
+            ['type' => 'system', 'name' => 'System']
+        );
+    }
 }
 
 function employee_has_certification(array $employee, string $track): bool
@@ -2608,6 +2856,9 @@ function grant_certification(int $employeeId, string $track): void
             $employee['certs'] = array_values($certs);
             if ($track === 'fto') {
                 $employee['is_fto'] = true;
+            }
+            if ($track === 'lemon') {
+                $employee['lemon_certified_at'] = portal_stamp_now();
             }
         }
         unset($employee);
@@ -2643,6 +2894,9 @@ function revoke_certification(int $employeeId, string $track): void
             ));
             if ($track === 'fto') {
                 $employee['is_fto'] = false;
+            }
+            if ($track === 'lemon') {
+                $employee['lemon_certified_at'] = '';
             }
         }
         unset($employee);

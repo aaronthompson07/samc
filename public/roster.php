@@ -86,7 +86,8 @@ render_header('Staff Roster', 'roster', $user);
                 $memberOnLoa = employee_on_loa($member);
                 $memberOnDuty = isset($onDuty[(int) $member['id']]);
               ?>
-              <article class="staff-card">
+              <?php $lemonOverdue = employee_lemon_overdue($member); ?>
+              <article class="staff-card<?= $lemonOverdue ? ' lemon-overdue' : '' ?>">
                 <div class="staff-top">
                   <strong><?= h($member['name']) ?></strong>
                   <?php if ($memberOnLoa): ?>
@@ -100,6 +101,9 @@ render_header('Staff Roster', 'roster', $user);
                 <?php $memberTitle = employee_roster_title($member); ?>
                 <?php if ($memberTitle !== ''): ?>
                   <p><?= h($memberTitle) ?></p>
+                <?php endif; ?>
+                <?php if ($lemonOverdue): ?>
+                  <p class="lemon-overdue-note">Lemon overdue</p>
                 <?php endif; ?>
                 <?php $certRows = roster_certification_rows(employee_certification_map($member)); ?>
                 <?php if ($certRows[0] || $certRows[1]): ?>

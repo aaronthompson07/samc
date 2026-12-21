@@ -1987,7 +1987,7 @@ render_header('Admin', 'admin', $user, $section);
             </select>
           </label>
         </div>
-        <p class="muted">Enter a name and group. Leave the callsign blank to give them the next open callsign for that group. New staff stay unclaimed until they sign in with Google and claim this roster person. Adding someone to CNA also opens a Lemon certification request. ER-1 through ER-8 and Medical Board claims wait for High Command approval.</p>
+        <p class="muted">Enter a name and group. Leave the callsign blank to give them the next open callsign for that group. New staff stay unclaimed until they sign in with Google and claim this roster person. Adding someone to CNA also opens a Lemon certification request. A CNA who earns Lemon is promoted to Registered Nurse after 14 days. ER-1 through ER-8 and Medical Board claims wait for High Command approval.</p>
         <button class="btn btn-primary" type="submit">Add to roster</button>
       </form>
       <?php endif; ?>

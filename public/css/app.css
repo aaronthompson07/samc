@@ -959,6 +959,39 @@ textarea { min-height: 110px; resize: vertical; }
   align-items: start;
 }
 .staff-card p { color: var(--muted); margin: 8px 0 12px; }
+.staff-card.lemon-overdue {
+  border-color: #e0c35a;
+  background: #f6e7a8;
+  color: #3d3414;
+}
+.staff-card.lemon-overdue strong,
+.staff-card.lemon-overdue dd {
+  color: #3d3414;
+}
+.staff-card.lemon-overdue p,
+.staff-card.lemon-overdue dt {
+  color: #5c4e1f;
+}
+.staff-card.lemon-overdue .staff-hours dd { color: #3d3414; }
+.staff-card.lemon-overdue .duty-pill.on {
+  background: rgba(27, 67, 50, 0.14);
+  color: #1b4332;
+}
+.staff-card.lemon-overdue .duty-pill.off {
+  background: rgba(61, 52, 20, 0.12);
+  color: #3d3414;
+}
+.staff-card.lemon-overdue .duty-pill.loa {
+  background: rgba(61, 52, 20, 0.16);
+  color: #3d3414;
+}
+.lemon-overdue-note {
+  margin: 8px 0 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+}
 .cert-stack {
   display: grid;
   gap: 6px;
@@ -1383,11 +1416,13 @@ textarea { min-height: 110px; resize: vertical; }
 .fto-notes { margin-top: 22px; }
 .fto-notes h2 { margin-bottom: 8px; }
 .fto-remove { margin-top: 18px; }
-.fto-remove-inline {
+.fto-remove-inline,
+.fto-claim-inline {
   display: grid;
   gap: 8px;
   justify-items: start;
 }
+.fto-claim-inline { margin-top: 8px; }
 .check-inline {
   display: flex;
   align-items: center;

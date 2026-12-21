@@ -70,7 +70,9 @@ function db_install(): void
             terminated_by INT UNSIGNED NULL,
             termination_history LONGTEXT NULL,
             email VARCHAR(190) NOT NULL DEFAULT "",
-            google_sub VARCHAR(64) NOT NULL DEFAULT ""
+            google_sub VARCHAR(64) NOT NULL DEFAULT "",
+            cna_started_at VARCHAR(32) NOT NULL DEFAULT "",
+            lemon_certified_at VARCHAR(32) NOT NULL DEFAULT ""
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
     $pdo->exec(
@@ -128,6 +130,8 @@ function db_install(): void
             statement TEXT NOT NULL,
             submitted_at VARCHAR(32) NOT NULL,
             status VARCHAR(32) NOT NULL,
+            trainer_id INT UNSIGNED NULL,
+            claimed_at VARCHAR(32) NULL,
             INDEX (employee_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
@@ -424,6 +428,8 @@ function db_install(): void
 
     db_add_column('employees', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
     db_add_column('employees', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');
+    db_add_column('employees', 'cna_started_at', 'VARCHAR(32) NOT NULL DEFAULT ""');
+    db_add_column('employees', 'lemon_certified_at', 'VARCHAR(32) NOT NULL DEFAULT ""');
     db_add_column('psych_patients', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
     db_add_column('psych_patients', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');
     db_add_column('psych_patients', 'first_name', 'VARCHAR(80) NOT NULL DEFAULT ""');
@@ -436,11 +442,13 @@ function db_install(): void
     db_add_column('commission_submissions', 'paid_at', 'VARCHAR(32) NULL');
     db_add_column('commission_submissions', 'paid_by', 'INT UNSIGNED NULL');
     db_add_column('psych_notes', 'seen_by_provider', 'TINYINT(1) NOT NULL DEFAULT 0');
+    db_add_column('fto_applications', 'trainer_id', 'INT UNSIGNED NULL');
+    db_add_column('fto_applications', 'claimed_at', 'VARCHAR(32) NULL');
 }
 
 function db_add_column(string $table, string $column, string $definition): void
 {
-    $allowed = ['employees', 'psych_patients', 'bonus_scales', 'commission_submissions', 'psych_notes'];
+    $allowed = ['employees', 'psych_patients', 'bonus_scales', 'commission_submissions', 'psych_notes', 'fto_applications'];
     if (!in_array($table, $allowed, true) || !preg_match('/^[a-z_]+$/', $column)) {
         throw new RuntimeException('Unknown schema change.');
     }
@@ -542,6 +550,8 @@ function db_load_employees(): array
             'is_fto' => (int) $row['is_fto'] === 1,
             'email' => (string) ($row['email'] ?? ''),
             'google_sub' => (string) ($row['google_sub'] ?? ''),
+            'cna_started_at' => (string) ($row['cna_started_at'] ?? ''),
+            'lemon_certified_at' => (string) ($row['lemon_certified_at'] ?? ''),
             'certs' => [],
         ];
         if (trim((string) ($row['termination_reason'] ?? '')) !== '') {
@@ -573,8 +583,9 @@ function db_save_employees(array $employees): void
     $insert = $pdo->prepare(
         'INSERT INTO employees (
             id, badge, callsign, name, roster_group, title, password_hash, active, is_fto,
-            termination_reason, terminated_at, terminated_by, termination_history, email, google_sub
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            termination_reason, terminated_at, terminated_by, termination_history, email, google_sub,
+            cna_started_at, lemon_certified_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $cert = $pdo->prepare('INSERT INTO employee_certs (employee_id, track) VALUES (?, ?)');
 
@@ -596,6 +607,8 @@ function db_save_employees(array $employees): void
             is_array($history) && $history ? json_encode(array_values($history), JSON_UNESCAPED_SLASHES) : null,
             (string) ($employee['email'] ?? ''),
             (string) ($employee['google_sub'] ?? ''),
+            (string) ($employee['cna_started_at'] ?? ''),
+            (string) ($employee['lemon_certified_at'] ?? ''),
         ]);
         foreach ($employee['certs'] ?? [] as $track) {
             $track = trim((string) $track);
@@ -744,6 +757,8 @@ function db_load_fto(): array
             'statement' => (string) $row['statement'],
             'submitted_at' => (string) $row['submitted_at'],
             'status' => (string) $row['status'],
+            'trainer_id' => (int) ($row['trainer_id'] ?? 0),
+            'claimed_at' => (string) ($row['claimed_at'] ?? ''),
             'signoffs' => [],
             'notes' => [],
         ];
@@ -781,7 +796,7 @@ function db_save_fto(array $applications): void
     $pdo->exec('DELETE FROM fto_signoffs');
     $pdo->exec('DELETE FROM fto_applications');
     $insert = $pdo->prepare(
-        'INSERT INTO fto_applications (id, employee_id, track, statement, submitted_at, status) VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO fto_applications (id, employee_id, track, statement, submitted_at, status, trainer_id, claimed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $signoff = $pdo->prepare(
         'INSERT INTO fto_signoffs (application_id, task_id, signed_by, signed_at, note) VALUES (?, ?, ?, ?, ?)'
@@ -798,6 +813,8 @@ function db_save_fto(array $applications): void
             (string) ($application['statement'] ?? ''),
             (string) ($application['submitted_at'] ?? ''),
             (string) ($application['status'] ?? ''),
+            !empty($application['trainer_id']) ? (int) $application['trainer_id'] : null,
+            trim((string) ($application['claimed_at'] ?? '')) !== '' ? (string) $application['claimed_at'] : null,
         ]);
         foreach ($application['signoffs'] ?? [] as $taskId => $sign) {
             if (!is_array($sign)) {

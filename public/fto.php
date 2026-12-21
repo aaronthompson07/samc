@@ -14,24 +14,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         reject_view_only_write($user);
-        if ($action !== 'withdraw') {
-            throw new RuntimeException('Unknown action.');
-        }
         $applicationId = (string) ($_POST['application_id'] ?? '');
         $application = fto_application_by_id($applicationId);
         if ($application === null) {
             throw new RuntimeException('That certification request was not found.');
         }
-        if (!employee_can_remove_fto_application($user, $application)) {
-            throw new RuntimeException('You cannot remove this certification request.');
-        }
-        if (empty($_POST['confirm_remove'])) {
-            throw new RuntimeException('Confirm that you want to remove this certification request.');
-        }
         $traineeLog = employee_by_id((int) $application['employee_id']);
-        withdraw_fto_application($applicationId);
-        $flash = 'FTO submission removed.';
-        audit_log('Removed FTO submission', 'Removed the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' request for ' . audit_staff_label($traineeLog) . '.');
+        if ($action === 'claim') {
+            claim_fto_application($applicationId, $user);
+            $flash = 'You claimed this FTO record.';
+            audit_log('Claimed FTO record', 'Claimed the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' record for ' . audit_staff_label($traineeLog) . '.');
+        } elseif ($action === 'release') {
+            release_fto_application($applicationId, $user);
+            $flash = 'FTO record released.';
+            audit_log('Released FTO record', 'Released the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' record for ' . audit_staff_label($traineeLog) . '.');
+        } elseif ($action === 'withdraw') {
+            if (!employee_can_remove_fto_application($user, $application)) {
+                throw new RuntimeException('You cannot remove this certification request.');
+            }
+            if (empty($_POST['confirm_remove'])) {
+                throw new RuntimeException('Confirm that you want to remove this certification request.');
+            }
+            withdraw_fto_application($applicationId);
+            $flash = 'FTO submission removed.';
+            audit_log('Removed FTO submission', 'Removed the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' request for ' . audit_staff_label($traineeLog) . '.');
+        } else {
+            throw new RuntimeException('Unknown action.');
+        }
     } catch (RuntimeException $exception) {
         $error = $exception->getMessage();
     }
@@ -62,9 +71,9 @@ render_header('FTO', 'fto', $user);
       </div>
       <p><?php
         if ($isFto) {
-            echo 'You can open a trainee, add training notes, sign off demonstrated items, or remove a submission.';
+            echo 'You can claim a trainee, open the record, add training notes, sign off demonstrated items, or remove a submission.';
         } elseif (employee_is_high_command($user)) {
-            echo 'High Command can review requests, add training notes, and remove submissions. Sign-offs stay with current FTOs.';
+            echo 'High Command can review requests, add training notes, release a claimed trainer, and remove submissions. Sign-offs stay with current FTOs.';
         } else {
             echo 'Medical Board can review requests and checklists. Sign-offs stay with current FTOs.';
         }
@@ -82,6 +91,7 @@ render_header('FTO', 'fto', $user);
             <tr>
               <th>Trainee</th>
               <th>Track</th>
+              <th>Trainer</th>
               <th>Submitted</th>
               <th>Progress</th>
               <th>Status</th>
@@ -101,6 +111,24 @@ render_header('FTO', 'fto', $user);
                   <span class="muted"><?= h($trainee ? employee_identifier($trainee) : '—') ?></span>
                 </td>
                 <td><?= h($tracks[$application['track']] ?? $application['track']) ?></td>
+                <td>
+                  <?= h(fto_trainer_label($application)) ?>
+                  <?php if (employee_can_claim_fto_application($user, $application)): ?>
+                    <form method="post" class="fto-claim-inline">
+                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="claim">
+                      <input type="hidden" name="application_id" value="<?= h($application['id']) ?>">
+                      <button class="btn btn-secondary edit-toggle" type="submit">Claim</button>
+                    </form>
+                  <?php elseif (employee_can_release_fto_application($user, $application)): ?>
+                    <form method="post" class="fto-claim-inline">
+                      <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="release">
+                      <input type="hidden" name="application_id" value="<?= h($application['id']) ?>">
+                      <button class="btn btn-secondary edit-toggle" type="submit">Release</button>
+                    </form>
+                  <?php endif; ?>
+                </td>
                 <td><?= h(format_stamp($application['submitted_at'] ?? null)) ?></td>
                 <td class="hours-cell"><?= h($progress['done'] . ' / ' . $progress['total']) ?></td>
                 <td>

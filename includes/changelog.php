@@ -38,6 +38,8 @@ function changelog_history(): array
         ['1.0.31', '2026-12-20', 'Leave of absence', 'Added staff LOA requests with start date, end date, and reason, High Command approval, and duty limits while an approved LOA is active.'],
         ['1.0.32', '2026-12-20', 'Roster certs and LOA cards', 'Split roster certifications onto two lines, recolored Surgeon and Psych, kept callsign and hours at the bottom of each card, and showed LOA in place of duty, callsign, and hours.'],
         ['1.0.33', '2026-12-20', 'Lemon certification', 'Added the Lemon track and opened a Lemon certification request automatically when someone is added to CNA.'],
+        ['1.0.34', '2026-12-20', 'CNA Lemon promotion', 'Promoted CNAs to Registered Nurse 14 days after Lemon certification, and flagged CNA roster boxes yellow if Lemon is still incomplete after 30 days.'],
+        ['1.0.35', '2026-12-20', 'FTO record claims', 'Let FTOs claim a training record so the board and trainee checklist show who is training that person.'],
     ];
 }
 

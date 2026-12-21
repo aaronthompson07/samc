@@ -31,7 +31,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         reject_view_only_write($user);
         $traineeLog = employee_by_id((int) $application['employee_id']);
 
-        if ($action === 'signoff') {
+        if ($action === 'claim') {
+            claim_fto_application($applicationId, $user);
+            $flash = 'You claimed this FTO record.';
+            audit_log('Claimed FTO record', 'Claimed the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' record for ' . audit_staff_label($traineeLog) . '.');
+        } elseif ($action === 'release') {
+            release_fto_application($applicationId, $user);
+            $flash = 'FTO record released.';
+            audit_log('Released FTO record', 'Released the ' . (string) ($tracks[$application['track']] ?? $application['track']) . ' record for ' . audit_staff_label($traineeLog) . '.');
+        } elseif ($action === 'signoff') {
             if (!$isFto) {
                 throw new RuntimeException('Only a current FTO can sign off training items.');
             }
@@ -71,6 +79,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $employee['certs'] = array_values($certs);
                                 if ($track === 'fto') {
                                     $employee['is_fto'] = true;
+                                }
+                                if ($track === 'lemon') {
+                                    $employee['lemon_certified_at'] = portal_stamp_now();
                                 }
                             }
                             unset($employee);
@@ -145,6 +156,23 @@ render_header('Training checklist', $canViewSignoff ? 'fto' : 'cert-request', $u
     <div class="panel">
       <h2>Application</h2>
       <p class="muted">Submitted <?= h(format_stamp($application['submitted_at'] ?? null)) ?></p>
+      <p><strong>Trainer:</strong> <?= h(fto_trainer_label($application)) ?></p>
+      <?php if (!empty($application['claimed_at'])): ?>
+        <p class="muted">Claimed <?= h(format_stamp($application['claimed_at'])) ?></p>
+      <?php endif; ?>
+      <?php if (employee_can_claim_fto_application($user, $application)): ?>
+        <form method="post" class="form">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="claim">
+          <button class="btn btn-primary" type="submit">Claim this record</button>
+        </form>
+      <?php elseif (employee_can_release_fto_application($user, $application)): ?>
+        <form method="post" class="form">
+          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="release">
+          <button class="btn btn-secondary" type="submit">Release claim</button>
+        </form>
+      <?php endif; ?>
       <p><?= h($application['statement'] ?? '') ?></p>
       <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
       <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
