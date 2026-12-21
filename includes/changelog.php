@@ -44,19 +44,30 @@ function changelog_history(): array
         ['1.0.37', '2026-12-20', 'Header duty status', 'Made the On duty and Off duty status in the header open the timeclock.'],
         ['1.0.38', '2026-12-20', 'Prime time setting', 'Added an Admin setting for the prime time window used to calculate PT hours.'],
         ['1.0.39', '2026-12-20', 'Home winner layout', 'Placed Employee of the Month and the lottery winner side by side on Home.'],
+        ['1.0.40', '2026-12-20', 'Faster page loads', 'Stopped repeating portal setup work on every page and reused loaded staff, punch, and training data during a request.'],
     ];
 }
 
 function changelog_seed(): void
 {
     db_install();
+    $history = changelog_history();
+    $latest = (string) ($history[array_key_last($history)][0] ?? '');
+    if ($latest !== '') {
+        $stmt = db()->prepare('SELECT COUNT(*) FROM changelog_entries WHERE version = ?');
+        $stmt->execute([$latest]);
+        if ((int) $stmt->fetchColumn() > 0) {
+            return;
+        }
+    }
+
     $stmt = db()->prepare(
         'INSERT INTO changelog_entries (version, released_on, title, details, created_at)
          VALUES (?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE version = version'
     );
     $now = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
-    foreach (changelog_history() as $entry) {
+    foreach ($history as $entry) {
         $stmt->execute([$entry[0], $entry[1], $entry[2], $entry[3], $now]);
     }
 }

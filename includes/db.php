@@ -53,6 +53,24 @@ function db(): PDO
 
 function db_install(): void
 {
+    static $installed = false;
+    if ($installed) {
+        return;
+    }
+
+    // After the portal has finished setup, skip the schema checks on later requests.
+    // Rename portal_boot_perf if a later change needs db_install to run again.
+    try {
+        $stmt = db()->prepare('SELECT value FROM store_meta WHERE name = ?');
+        $stmt->execute(['portal_boot_perf']);
+        if ((string) $stmt->fetchColumn() === '1') {
+            $installed = true;
+            return;
+        }
+    } catch (Throwable) {
+        // The database is not set up yet.
+    }
+
     $pdo = db();
     $pdo->exec(
         'CREATE TABLE IF NOT EXISTS employees (
@@ -474,6 +492,7 @@ function db_install(): void
     db_add_column('psych_notes', 'seen_by_provider', 'TINYINT(1) NOT NULL DEFAULT 0');
     db_add_column('fto_applications', 'trainer_id', 'INT UNSIGNED NULL');
     db_add_column('fto_applications', 'claimed_at', 'VARCHAR(32) NULL');
+    $installed = true;
 }
 
 function db_add_column(string $table, string $column, string $definition): void

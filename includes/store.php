@@ -1,14 +1,26 @@
 <?php
 declare(strict_types=1);
 
+function &store_runtime_cache(): array
+{
+    static $cache = [];
+    return $cache;
+}
+
 function store_read(string $file): array
 {
-    return db_load_collection($file);
+    $cache = &store_runtime_cache();
+    if (!isset($cache[$file])) {
+        $cache[$file] = db_load_collection($file);
+    }
+    return $cache[$file];
 }
 
 function store_write(string $file, array $data): void
 {
     db_save_collection($file, $data);
+    $cache = &store_runtime_cache();
+    $cache[$file] = $data;
 }
 
 function store_update(string $file, callable $mutator): array
@@ -23,6 +35,8 @@ function store_update(string $file, callable $mutator): array
         $data = db_load_collection($file);
         $data = $mutator($data);
         db_save_collection($file, $data);
+        $cache = &store_runtime_cache();
+        $cache[$file] = $data;
         $pdo->query("SELECT RELEASE_LOCK('samc_store')");
         $pdo->commit();
         return $data;
@@ -291,8 +305,19 @@ function migrate_roster_assignments(array $employees): array
     return $employees;
 }
 
+function store_boot_key(): string
+{
+    return 'portal_boot_perf';
+}
+
 function store_ensure(): void
 {
+    static $ensured = false;
+    if ($ensured) {
+        return;
+    }
+    $ensured = true;
+
     if (!is_dir(STORAGE_PATH)) {
         mkdir(STORAGE_PATH, 0775, true);
     }
@@ -306,6 +331,15 @@ function store_ensure(): void
     }
 
     db_install();
+    if (db_imported(store_boot_key())) {
+        changelog_seed();
+        if (cna_lemon_dates_need_sync()) {
+            sync_cna_lemon_dates();
+        }
+        process_cna_lemon_promotions();
+        return;
+    }
+
     changelog_seed();
 
     if (!db_imported('employees')) {
@@ -467,6 +501,7 @@ function store_ensure(): void
     bonus_scales_ensure();
     sync_cna_lemon_dates();
     process_cna_lemon_promotions();
+    db_mark_imported(store_boot_key());
 }
 
 function seed_employees(): array
@@ -2783,6 +2818,24 @@ function employee_ready_for_rn_promotion(array $employee): bool
     return $days !== null && $days >= 14;
 }
 
+function cna_lemon_dates_need_sync(): bool
+{
+    foreach (employees_all() as $employee) {
+        if (($employee['group'] ?? '') === 'cna_cadet' && trim((string) ($employee['cna_started_at'] ?? '')) === '') {
+            return true;
+        }
+        $hasLemon = employee_has_lemon_certification($employee);
+        $certifiedAt = trim((string) ($employee['lemon_certified_at'] ?? ''));
+        if ($hasLemon && $certifiedAt === '') {
+            return true;
+        }
+        if (!$hasLemon && $certifiedAt !== '') {
+            return true;
+        }
+    }
+    return false;
+}
+
 function sync_cna_lemon_dates(): void
 {
     $now = portal_stamp_now();
@@ -2919,6 +2972,11 @@ function month_hours_report(string $monthKey): array
     $groups = roster_groups();
     $rows = [];
 
+    $punchesByEmployee = [];
+    foreach (timeclock_all() as $entry) {
+        $punchesByEmployee[(int) ($entry['employee_id'] ?? 0)][] = $entry;
+    }
+
     foreach (employees_all() as $employee) {
         if (empty($employee['active'])) {
             continue;
@@ -2927,7 +2985,7 @@ function month_hours_report(string $monthKey): array
         $hours = 0.0;
         $ptHours = 0.0;
         $punches = 0;
-        foreach (timeclock_for_employee((int) $employee['id']) as $entry) {
+        foreach ($punchesByEmployee[(int) $employee['id']] ?? [] as $entry) {
             if (!str_starts_with((string) ($entry['clock_in'] ?? ''), $monthKey)) {
                 continue;
             }
