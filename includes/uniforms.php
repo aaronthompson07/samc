@@ -11,6 +11,9 @@ function uniform_targets(): array
         $targets['rank'][$key] = $label;
     }
     foreach (fto_tracks() as $key => $label) {
+        if ($key === 'lemon') {
+            continue;
+        }
         $targets['cert'][$key] = $label;
     }
     return $targets;
@@ -589,6 +592,9 @@ function uniform_sets_for_employee(array $employee): array
         $sets[] = uniform_set('rank', $group);
     }
     foreach (employee_certification_map($employee) as $track => $label) {
+        if (!isset(uniform_targets()['cert'][$track])) {
+            continue;
+        }
         $sets[] = uniform_set('cert', $track);
     }
     return $sets;

@@ -299,7 +299,7 @@ if ($isPatient) {
           <article class="panel" id="uniform">
             <h2>Uniform</h2>
             <ul>
-              <li>Uniform shows the male vertical photos and clothing options for your rank and each certification you hold. Use the slider at the top of the page to switch every uniform to the female version.</li>
+              <li>Uniform shows the male vertical photos and clothing options for your rank and each certification you hold, except Lemon. Use the slider at the top of the page to switch every uniform to the female version.</li>
               <li>Each clothing row lists the body part, then the category, the number, and the variant. The body parts are tops, undershirts, arms, pants, shoes, masks, bags, vests, neck, hats, and glasses.</li>
               <li>You can also open the uniforms for every other rank and certification.</li>
               <li>High Command sets these uniforms in Admin.</li>

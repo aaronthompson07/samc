@@ -52,6 +52,7 @@ function changelog_history(): array
         ['1.0.45', '2026-12-21', 'Monthly payout commissions', 'Limited the staff payout page to commissions submitted or paid in the selected month.'],
         ['1.0.46', '2026-12-21', 'Uniforms', 'Added a staff Uniform page and Admin editing for male and female rank and certification photos plus clothing category, number, and variant for each body part, with a slider to switch versions.'],
         ['1.0.47', '2026-12-21', 'Uniform hats and glasses', 'Added hats and glasses to the uniform clothing body parts.'],
+        ['1.0.48', '2026-12-21', 'Lemon uniform hidden', 'Hid the Lemon certification uniform while leaving the rest of Lemon in place.'],
     ];
 }
 
