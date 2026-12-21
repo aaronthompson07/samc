@@ -300,7 +300,7 @@ if ($isPatient) {
             <h2>Uniform</h2>
             <ul>
               <li>Uniform shows the male vertical photos and clothing options for your rank and each certification you hold. Use the slider at the top of the page to switch every uniform to the female version.</li>
-              <li>Each clothing row lists the body part, then the category, the number, and the variant. The body parts are tops, undershirts, arms, pants, shoes, masks, bags, vests, and neck.</li>
+              <li>Each clothing row lists the body part, then the category, the number, and the variant. The body parts are tops, undershirts, arms, pants, shoes, masks, bags, vests, neck, hats, and glasses.</li>
               <li>You can also open the uniforms for every other rank and certification.</li>
               <li>High Command sets these uniforms in Admin.</li>
             </ul>
@@ -342,7 +342,7 @@ if ($isPatient) {
                 <li>Pending approvals holds claims that need High Command. LOA holds leave requests for High Command to approve, deny, or end. Employee notes stores disciplinary notes and points.</li>
                 <?php if ($isHighCommand || $isMedicalBoard): ?>
                   <li>High Command also manages meeting notes, carousel photos, uniforms, SOPs, the Gemini key, and new change log versions. Medical Board can view those pages.</li>
-                  <li>Uniforms lets High Command upload male and female vertical photos and set the category, number, and variant for tops, undershirts, arms, pants, shoes, masks, bags, vests, and neck, separately for every rank and certification.</li>
+                  <li>Uniforms lets High Command upload male and female vertical photos and set the category, number, and variant for tops, undershirts, arms, pants, shoes, masks, bags, vests, neck, hats, and glasses, separately for every rank and certification.</li>
                 <?php endif; ?>
                 <?php if ($isMedicalBoard): ?>
                   <li>Medical Board can view Admin. Those pages cannot be changed from a Medical Board account.</li>

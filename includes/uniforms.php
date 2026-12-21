@@ -62,6 +62,8 @@ function uniform_body_parts(): array
         'bags' => 'Bags',
         'vests' => 'Vests',
         'neck' => 'Neck',
+        'hats' => 'Hats',
+        'glasses' => 'Glasses',
     ];
 }
 
@@ -137,6 +139,10 @@ function uniform_match_body_part(string $value): string
         'vest' => 'vests',
         'vests' => 'vests',
         'neck' => 'neck',
+        'hat' => 'hats',
+        'hats' => 'hats',
+        'glass' => 'glasses',
+        'glasses' => 'glasses',
     ];
     return $aliases[$value] ?? '';
 }
