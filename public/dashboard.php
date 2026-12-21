@@ -122,12 +122,9 @@ render_header('Home', 'dashboard', $user);
     </div>
 
     <aside class="home-side">
-      <div class="duty-board">
+      <div class="eom-banner duty-board">
         <div class="section-head">
-          <div>
-            <p class="eyebrow">On duty</p>
-            <h2>Who is clocked in</h2>
-          </div>
+          <p class="eyebrow">On duty</p>
           <p><?= count($onDutyBoard) ?> on duty</p>
         </div>
         <?php if (!$onDutyBoard): ?>
@@ -151,17 +148,12 @@ render_header('Home', 'dashboard', $user);
       </div>
 
       <?php if ($showForgottenList): ?>
-        <div class="forgotten-board">
+        <div class="eom-banner forgotten-board">
           <div class="section-head">
-            <div>
-              <p class="eyebrow">Timeclock</p>
-              <h2>Forgotten clock-outs</h2>
-            </div>
+            <p class="eyebrow">Forgotten clock outs</p>
             <p><?= count($forgottenClockOuts) ?> open longer than <?= h((string) (int) forgotten_clock_out_hours()) ?> hours</p>
           </div>
-          <?php if (!$forgottenClockOuts): ?>
-            <p class="empty-note">No open punches have been left on for <?= h((string) (int) forgotten_clock_out_hours()) ?> hours.</p>
-          <?php else: ?>
+          <?php if ($forgottenClockOuts): ?>
             <div class="duty-board-list">
               <?php foreach ($forgottenClockOuts as $row): ?>
                 <article class="duty-board-row is-forgotten">

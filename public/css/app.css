@@ -890,10 +890,22 @@ body:has(.home-wrap) .site-footer .wrap {
 .home-side .forgotten-board { margin-top: 0; }
 .home-side .forgotten-board { margin-top: 22px; }
 .home-side .section-head {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.home-side .forgotten-board .section-head {
   flex-direction: column;
   align-items: start;
   gap: 6px;
 }
+.home-side .forgotten-board .section-head:only-child {
+  margin-bottom: 0;
+}
+.home-side .section-head .eyebrow { margin: 0; }
+.home-side .empty-note { margin: 0; }
 .home-side .duty-board-row {
   flex-direction: column;
   align-items: stretch;

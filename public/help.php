@@ -123,9 +123,9 @@ if ($isPatient) {
             <h2>Home</h2>
             <ul>
               <li>Home shows pink notices from High Command, last month’s Employee of the Month and the current lottery winner side by side, the photo carousel, your duty status, and your hours for this month.</li>
-              <li>Who is clocked in sits on the right side of Home. It lists each person who is clocked in, when they started, and how long the punch has been open. A punch left open for 12 hours is marked on the board.</li>
+              <li>The On duty box on the right side of Home lists each person who is clocked in, when they started, and how long the punch has been open. A punch left open for 12 hours is marked on the board.</li>
               <li>If your own punch has been open for 12 hours, Home and the timeclock remind you to clock out.</li>
-              <li>High Command also sees a forgotten clock-out list on the right side of Home.</li>
+              <li>High Command also sees a Forgotten clock outs box on the right side of Home.</li>
               <li>The lottery winner shows the player name and in-city phone number after High Command runs the draw.</li>
               <li>Hours include regular hours and prime time hours. High Command sets the prime time window in Admin. The default is 7:00 PM to 10:00 PM Eastern.</li>
             </ul>
