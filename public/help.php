@@ -52,6 +52,7 @@ if ($isPatient) {
           <a href="#roster">Staff Roster</a>
           <a href="#sops">SOPs</a>
           <a href="#timeclock">Timeclock</a>
+          <a href="#loa">LOA</a>
           <a href="#calendar">Calendar</a>
           <a href="#meetings">Meetings</a>
           <a href="#vote">Vote</a>
@@ -99,7 +100,7 @@ if ($isPatient) {
           <ul>
             <li>The left menu opens each section. On a phone, use the menu button in the header.</li>
             <li>On duty / Off duty shows whether you currently have an open timeclock punch.</li>
-            <li>A number in parentheses means work is waiting: unpaid bonuses or commissions, open FTOs, or unread psych notes.</li>
+            <li>A number in parentheses means work is waiting: unpaid bonuses or commissions, pending LOA requests, open FTOs, or unread psych notes.</li>
             <li>Vote shows <strong>!</strong> when you still need to vote this month, and a checkbox when you already voted.</li>
           </ul>
         </article>
@@ -144,6 +145,16 @@ if ($isPatient) {
               <li>Clock in when you take duty and clock out before you leave. You can only have one open punch at a time.</li>
               <li>The monthly sheet lists your punches, total hours, and prime time hours.</li>
               <li>If you missed a punch or need a correction, add or edit it and write a reason of at least 8 characters.</li>
+              <li>While an approved LOA is active, you cannot clock in, clock out, or edit punches.</li>
+            </ul>
+          </article>
+
+          <article class="panel" id="loa">
+            <h2>LOA</h2>
+            <ul>
+              <li>Submit a leave of absence with a start date, end date, and a reason of at least 8 characters.</li>
+              <li>You can withdraw a pending request. High Command reviews LOA requests in Admin.</li>
+              <li>If the LOA is approved, clock in, clock out, punch edits, commissions, voting, and psych stay paused from the start date through the end date.</li>
             </ul>
           </article>
 
@@ -173,6 +184,7 @@ if ($isPatient) {
                 <li>Medical Board can view the vote page. Voting is for SAMC staff.</li>
               <?php endif; ?>
               <li>The winner is posted from the previous month’s votes and appears on Home.</li>
+              <li>You cannot vote while an approved LOA is active.</li>
             </ul>
           </article>
 
@@ -216,6 +228,7 @@ if ($isPatient) {
               <li>Keep building the batch, then submit the receipts together. Duplicate receipt IDs are blocked.</li>
               <li>Commission is a percent of commissionable sales after the discount. Medical Misuse does not earn commission.</li>
               <li>Past submissions show whether High Command has marked them paid.</li>
+              <li>You cannot add or submit commission receipts while an approved LOA is active.</li>
             </ul>
           </article>
 
@@ -227,6 +240,7 @@ if ($isPatient) {
                 <li>Open a chart to add conditions, write notes, share or hide provider notes, and schedule appointments.</li>
                 <li>Patient notes start as unread. Mark one note or all patient notes as seen. The Psych menu number is the unread count.</li>
                 <li>Use the psych calendar to see requested and scheduled appointments. All appointment times are Eastern.</li>
+                <li>Psych work is paused while an approved LOA is active. Charts and the calendar stay viewable.</li>
                 <?php if ($isMedicalBoard): ?>
                   <li>Medical Board can open every psych chart. Those pages are view-only.</li>
                 <?php endif; ?>
@@ -238,14 +252,14 @@ if ($isPatient) {
             <article class="panel" id="admin">
               <h2>Admin</h2>
               <ul>
-                <li>Admin is for High Command and Medical Board. The Admin menu number is unpaid bonuses plus unpaid commissions.</li>
+                <li>Admin is for High Command and Medical Board. The Admin menu number is unpaid bonuses, unpaid commissions, and pending LOA requests.</li>
                 <li>Track tasks holds the FTO and certification checklists.</li>
                 <li>Hours report shows monthly hours and prime time hours by group. Open a name to review punches. High Command can edit a punch with a reason.</li>
                 <li>Monthly bonuses lists staff who earned a bonus. High Command marks each bonus paid or unpaid.</li>
                 <li>Bonus scales sets hours and PT payouts, the Employee of the Month amount, and the minimum hours required for any bonus.</li>
                 <li>Commission setup sets the commission percent and catalog items. Commissions lists submitted batches. High Command marks them paid or unpaid.</li>
                 <li>Logs records who did what and when. Certifications lets High Command add or remove certs. Roster is where staff are added, moved, or removed.</li>
-                <li>Pending approvals holds claims that need High Command. Employee notes stores disciplinary notes and points.</li>
+                <li>Pending approvals holds claims that need High Command. LOA holds leave requests for High Command to approve, deny, or end. Employee notes stores disciplinary notes and points.</li>
                 <?php if ($isHighCommand || $isMedicalBoard): ?>
                   <li>High Command also manages meeting notes, carousel photos, SOPs, the Gemini key, and new change log versions. Medical Board can view those pages.</li>
                 <?php endif; ?>

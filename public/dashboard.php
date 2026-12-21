@@ -25,6 +25,9 @@ render_header('Home', 'dashboard', $user);
   <div class="wrap">
     <p class="eyebrow">Staff home</p>
     <h1>Welcome back, <?= h(explode(' ', $user['name'])[0]) ?></h1>
+    <?php if (employee_on_loa($user)): ?>
+      <p class="notice"><?= h(loa_restriction_message($user)) ?> <a href="loa.php">View LOA</a></p>
+    <?php endif; ?>
   </div>
 </section>
 

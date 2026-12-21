@@ -404,6 +404,23 @@ function db_install(): void
             INDEX (released_on)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS loa_requests (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            employee_id INT UNSIGNED NOT NULL,
+            start_date CHAR(10) NOT NULL,
+            end_date CHAR(10) NOT NULL,
+            reason TEXT NOT NULL,
+            status VARCHAR(20) NOT NULL,
+            submitted_at VARCHAR(32) NOT NULL,
+            reviewed_at VARCHAR(32) NULL,
+            reviewed_by INT UNSIGNED NULL,
+            INDEX (employee_id),
+            INDEX (status),
+            INDEX (start_date),
+            INDEX (end_date)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
 
     db_add_column('employees', 'email', 'VARCHAR(190) NOT NULL DEFAULT ""');
     db_add_column('employees', 'google_sub', 'VARCHAR(64) NOT NULL DEFAULT ""');

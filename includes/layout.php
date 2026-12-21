@@ -26,8 +26,12 @@ function render_header(string $title, string $active, array $user, string $admin
             $unreadPsychCount = psych_unread_patient_note_count($user);
         }
     }
-    $canVote = !$unclaimed && employee_can_vote_eom($user);
+    $canVote = !$unclaimed && employee_can_vote_eom($user) && !employee_on_loa($user);
     $hasVoted = $canVote && eom_vote_for_voter((int) $user['id'], current_month_key()) !== null;
+    $pendingLoaCount = 0;
+    if (!$unclaimed && employee_can_view_admin($user)) {
+        $pendingLoaCount = pending_loa_count();
+    }
     ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -81,6 +85,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="admin.php?section=certs" <?= $adminSection === 'certs' ? 'aria-current="page"' : '' ?>>Certifications</a>
           <a href="admin.php?section=roster" <?= $adminSection === 'roster' ? 'aria-current="page"' : '' ?>>Roster</a>
           <a href="admin.php?section=approvals" <?= $adminSection === 'approvals' ? 'aria-current="page"' : '' ?>>Pending approvals</a>
+          <a href="admin.php?section=loa" <?= $adminSection === 'loa' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('LOA', $pendingLoaCount)) ?></a>
           <a href="admin.php?section=notes" <?= $adminSection === 'notes' ? 'aria-current="page"' : '' ?>>Employee notes</a>
           <?php if ($showAdminExtras): ?>
             <a href="admin.php?section=meetings" <?= $adminSection === 'meetings' ? 'aria-current="page"' : '' ?>>Meeting notes</a>
@@ -99,6 +104,7 @@ function render_header(string $title, string $active, array $user, string $admin
           <a href="roster.php" <?= $active === 'roster' ? 'aria-current="page"' : '' ?>>Staff Roster</a>
           <a href="sops.php" <?= $active === 'sops' ? 'aria-current="page"' : '' ?>>SOPs</a>
           <a href="timeclock.php" <?= $active === 'timeclock' ? 'aria-current="page"' : '' ?>>Timeclock</a>
+          <a href="loa.php" <?= $active === 'loa' ? 'aria-current="page"' : '' ?>>LOA</a>
           <a href="calendar.php" <?= $active === 'calendar' ? 'aria-current="page"' : '' ?>>Calendar</a>
           <a href="meetings.php" <?= $active === 'meetings' ? 'aria-current="page"' : '' ?>>Meetings</a>
           <a href="vote.php" <?= $active === 'vote' ? 'aria-current="page"' : '' ?>>
@@ -123,7 +129,7 @@ function render_header(string $title, string $active, array $user, string $admin
             <a href="psych.php" <?= $active === 'psych' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Psych', $unreadPsychCount)) ?></a>
           <?php endif; ?>
           <?php if (employee_can_view_admin($user)): ?>
-            <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Admin', $unpaidBonusCount + $unpaidCommissionCount)) ?></a>
+            <a href="admin.php" <?= $active === 'admin' ? 'aria-current="page"' : '' ?>><?= h(nav_item_label('Admin', $unpaidBonusCount + $unpaidCommissionCount + $pendingLoaCount)) ?></a>
           <?php endif; ?>
         <?php endif; ?>
       </nav>

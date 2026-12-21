@@ -35,6 +35,7 @@ function changelog_history(): array
         ['1.0.28', '2026-12-20', 'Vote reminders and Help', 'Showed a Vote reminder or voted checkbox in the menu, and added a Help guide for using the portal.'],
         ['1.0.29', '2026-12-20', 'Dashboard punch box removed', 'Removed the punches this month box from the dashboard.'],
         ['1.0.30', '2026-12-20', 'FTO notes and submission removal', 'Allowed FTOs and High Command to add training notes without signing off, and to withdraw or remove FTO submissions.'],
+        ['1.0.31', '2026-12-20', 'Leave of absence', 'Added staff LOA requests with start date, end date, and reason, High Command approval, and duty limits while an approved LOA is active.'],
     ];
 }
 

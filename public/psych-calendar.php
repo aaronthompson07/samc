@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 $user = require_psych_staff();
+$onLoa = employee_on_loa($user);
 
 $monthParam = (string) ($_GET['month'] ?? date('Y-m'));
 $monthDate = DateTimeImmutable::createFromFormat('Y-m-d', $monthParam . '-01') ?: new DateTimeImmutable('first day of this month');
@@ -41,7 +42,7 @@ render_header('Psych calendar', 'psych', $user);
   <div class="wrap">
     <p class="eyebrow">Psychiatric care</p>
     <h1>Appointment calendar</h1>
-    <p class="lead">See when your psych appointments were scheduled, requested, or completed. All times are Eastern.</p>
+    <p class="lead"><?= $onLoa ? 'Psych work is paused while your approved LOA is active. You can still view this calendar.' : 'See when your psych appointments were scheduled, requested, or completed. All times are Eastern.' ?></p>
     <div class="hero-actions">
       <a class="btn btn-secondary" href="psych.php">Back to patients</a>
     </div>
@@ -50,6 +51,7 @@ render_header('Psych calendar', 'psych', $user);
 
 <section class="section">
   <div class="wrap calendar-layout">
+    <?php if ($onLoa): ?><p class="notice"><?= h(loa_restriction_message($user)) ?></p><?php endif; ?>
     <div>
       <div class="section-head month-head">
         <div>

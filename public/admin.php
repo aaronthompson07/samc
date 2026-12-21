@@ -12,7 +12,7 @@ if (!empty($_SESSION['admin_flash'])) {
 }
 $tracks = fto_tracks();
 $section = (string) ($_GET['section'] ?? 'tasks');
-if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
+if (!in_array($section, ['tasks', 'hours', 'bonuses', 'bonus-scales', 'commission-setup', 'commissions', 'certs', 'roster', 'approvals', 'loa', 'notes', 'meetings', 'carousel', 'sops', 'ai', 'logs', 'changelog'], true)) {
     $section = 'tasks';
 }
 $isHighCommand = employee_is_high_command($user);
@@ -352,6 +352,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $rosterAnchor = (string) ($target['group'] ?? '');
             }
             $section = 'approvals';
+        } elseif ($action === 'approve_loa' || $action === 'deny_loa' || $action === 'end_loa') {
+            $requestId = (int) ($_POST['request_id'] ?? 0);
+            $request = loa_request_by_id($requestId);
+            $target = $request ? employee_by_id((int) $request['employee_id']) : null;
+            if ($action === 'approve_loa') {
+                review_loa_request($user, $requestId, 'approved');
+                $flash = 'LOA approved.';
+                audit_log('Approved LOA', 'Approved LOA for ' . audit_staff_label($target) . '.');
+            } elseif ($action === 'deny_loa') {
+                review_loa_request($user, $requestId, 'denied');
+                $flash = 'LOA denied.';
+                audit_log('Denied LOA', 'Denied LOA for ' . audit_staff_label($target) . '.');
+            } else {
+                end_loa_request($user, $requestId);
+                $flash = 'LOA ended.';
+                audit_log('Ended LOA', 'Ended LOA for ' . audit_staff_label($target) . '.');
+            }
+            $section = 'loa';
         } elseif ($action === 'remove_staff' || $action === 'restore_staff' || $action === 'delete_staff') {
             $employeeId = (int) ($_POST['employee_id'] ?? 0);
             $target = employee_by_id($employeeId);
@@ -494,6 +512,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($error === '' && $section === 'approvals' && $flash !== '') {
             $_SESSION['admin_flash'] = $flash;
             header('Location: admin.php?section=approvals');
+            exit;
+        }
+        if ($error === '' && $section === 'loa' && $flash !== '') {
+            $_SESSION['admin_flash'] = $flash;
+            header('Location: admin.php?section=loa');
             exit;
         }
         if ($error === '' && $section === 'notes' && $flash !== '') {
@@ -673,6 +696,11 @@ foreach ($groups as $groupKey => $groupLabel) {
     $adminRosterGroups[$groupKey] = $members;
 }
 $pendingClaims = roster_claim_requests_pending();
+$pendingLoas = loa_requests_pending();
+$loaHistory = array_values(array_filter(
+    loa_requests_all(),
+    static fn(array $request): bool => ($request['status'] ?? '') !== 'pending'
+));
 $notesFor = (int) ($_GET['notes_for'] ?? 0);
 $notesEmployee = $notesFor > 0 ? employee_by_id($notesFor) : null;
 $notePeople = employees_all();
@@ -1820,6 +1848,106 @@ render_header('Admin', 'admin', $user, $section);
                         </form>
                       <?php else: ?>
                         <span class="muted">Waiting for High Command</span>
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </section>
+    <?php elseif ($section === 'loa'): ?>
+      <section class="panel" id="pending-loa">
+        <h2>Pending LOA requests</h2>
+        <p class="muted">Staff submit a start date, end date, and reason. High Command approves or denies the request. An approved LOA pauses clock in, clock out, punch edits, commissions, voting, and psych for those dates.</p>
+        <?php if (!$pendingLoas): ?>
+          <p class="empty-note">No LOA requests are waiting for approval.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="punch-table">
+              <thead>
+                <tr>
+                  <th>Staff</th>
+                  <th>Dates</th>
+                  <th>Reason</th>
+                  <th>Submitted</th>
+                  <th>Decision</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($pendingLoas as $request): ?>
+                  <?php $requestedEmployee = employee_by_id((int) $request['employee_id']); ?>
+                  <tr>
+                    <td>
+                      <strong><?= h((string) ($requestedEmployee['name'] ?? 'Unknown')) ?></strong>
+                      <p class="muted"><?= h($requestedEmployee ? employee_identifier($requestedEmployee) : '—') ?></p>
+                    </td>
+                    <td><?= h(format_loa_day($request['start_date'])) ?> – <?= h(format_loa_day($request['end_date'])) ?></td>
+                    <td><?= h($request['reason']) ?></td>
+                    <td><?= h(format_stamp((string) $request['submitted_at'])) ?></td>
+                    <td>
+                      <?php if ($canEdit): ?>
+                        <form method="post" class="inline-edit">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="approve_loa">
+                          <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
+                          <button class="btn btn-primary edit-toggle" type="submit">Approve</button>
+                        </form>
+                        <form method="post" class="inline-edit">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="deny_loa">
+                          <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
+                          <button class="btn btn-secondary edit-toggle" type="submit">Deny</button>
+                        </form>
+                      <?php else: ?>
+                        <span class="muted">Waiting for High Command</span>
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </section>
+      <section class="panel" id="loa-history">
+        <h2>LOA history</h2>
+        <?php if (!$loaHistory): ?>
+          <p class="empty-note">No LOA requests have been reviewed yet.</p>
+        <?php else: ?>
+          <div class="table-wrap">
+            <table class="punch-table">
+              <thead>
+                <tr>
+                  <th>Staff</th>
+                  <th>Dates</th>
+                  <th>Reason</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($loaHistory as $request): ?>
+                  <?php $requestedEmployee = employee_by_id((int) $request['employee_id']); ?>
+                  <tr>
+                    <td>
+                      <strong><?= h((string) ($requestedEmployee['name'] ?? 'Unknown')) ?></strong>
+                      <p class="muted"><?= h($requestedEmployee ? employee_identifier($requestedEmployee) : '—') ?></p>
+                    </td>
+                    <td><?= h(format_loa_day($request['start_date'])) ?> – <?= h(format_loa_day($request['end_date'])) ?></td>
+                    <td><?= h($request['reason']) ?></td>
+                    <td><?= h(loa_status_label((string) $request['status'])) ?></td>
+                    <td>
+                      <?php if ($canEdit && ($request['status'] ?? '') === 'approved'): ?>
+                        <form method="post" class="inline-edit">
+                          <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                          <input type="hidden" name="action" value="end_loa">
+                          <input type="hidden" name="request_id" value="<?= h((string) $request['id']) ?>">
+                          <button class="btn btn-secondary edit-toggle" type="submit">End LOA</button>
+                        </form>
+                      <?php else: ?>
+                        <span class="muted">—</span>
                       <?php endif; ?>
                     </td>
                   </tr>

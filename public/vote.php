@@ -6,14 +6,16 @@ $user = require_login();
 $flash = '';
 $error = '';
 $monthKey = current_month_key();
-$canVote = employee_can_vote_eom($user);
-$existingVote = $canVote ? eom_vote_for_voter((int) $user['id'], $monthKey) : null;
+$onLoa = employee_on_loa($user);
+$canVote = employee_can_vote_eom($user) && !$onLoa;
+$existingVote = employee_can_vote_eom($user) ? eom_vote_for_voter((int) $user['id'], $monthKey) : null;
 $candidates = $canVote ? eom_candidates_for_voter((int) $user['id']) : [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     try {
         reject_view_only_write($user);
+        reject_active_loa($user);
         cast_eom_vote($user, (int) ($_POST['candidate_id'] ?? 0), $monthKey);
         $flash = 'Your Employee of the Month vote was saved.';
         $votedForLog = employee_by_id((int) ($_POST['candidate_id'] ?? 0));
@@ -44,7 +46,9 @@ render_header('Employee of the Month', 'vote', $user);
     <div class="panel">
       <p class="eyebrow"><?= h(format_month_label($monthKey)) ?></p>
       <h2>Cast your vote</h2>
-      <?php if (!$canVote): ?>
+      <?php if ($onLoa): ?>
+        <p class="notice"><?= h(loa_restriction_message($user)) ?></p>
+      <?php elseif (!$canVote): ?>
         <p class="muted">Medical Board can view this page. Voting is for SAMC staff.</p>
       <?php elseif ($existingVote): ?>
         <p class="form-status">You already voted this month<?= $votedFor ? ' for ' . h($votedFor['name']) . ' · ' . h(employee_identifier($votedFor)) : '' ?>.</p>

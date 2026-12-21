@@ -2952,6 +2952,7 @@ function cast_eom_vote(array $voter, int $candidateId, ?string $monthKey = null)
     if (!employee_can_vote_eom($voter)) {
         throw new RuntimeException('Medical Board can view Employee of the Month, but cannot vote.');
     }
+    reject_active_loa($voter);
     if ($candidateId === (int) $voter['id']) {
         throw new RuntimeException('You cannot vote for yourself.');
     }
@@ -3766,4 +3767,280 @@ function unpaid_commission_count(): int
 function unpaid_payout_count(): int
 {
     return unpaid_bonus_count() + unpaid_commission_count();
+}
+
+function loa_today(): string
+{
+    return (new DateTimeImmutable('now', app_timezone()))->format('Y-m-d');
+}
+
+function format_loa_day(?string $value): string
+{
+    if (!$value) {
+        return '—';
+    }
+    $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $value, app_timezone());
+    if (!$parsed instanceof DateTimeImmutable) {
+        return format_day($value);
+    }
+    return $parsed->format('M j, Y');
+}
+
+function loa_normalize(array $row): array
+{
+    return [
+        'id' => (int) $row['id'],
+        'employee_id' => (int) $row['employee_id'],
+        'start_date' => (string) $row['start_date'],
+        'end_date' => (string) $row['end_date'],
+        'reason' => (string) $row['reason'],
+        'status' => (string) $row['status'],
+        'submitted_at' => (string) $row['submitted_at'],
+        'reviewed_at' => $row['reviewed_at'] !== null ? (string) $row['reviewed_at'] : null,
+        'reviewed_by' => $row['reviewed_by'] !== null ? (int) $row['reviewed_by'] : null,
+    ];
+}
+
+function loa_requests_all(): array
+{
+    db_install();
+    $rows = [];
+    foreach (db()->query('SELECT * FROM loa_requests ORDER BY submitted_at DESC, id DESC') as $row) {
+        $rows[] = loa_normalize($row);
+    }
+    return $rows;
+}
+
+function loa_requests_for_employee(int $employeeId): array
+{
+    return array_values(array_filter(
+        loa_requests_all(),
+        static fn(array $request): bool => (int) $request['employee_id'] === $employeeId
+    ));
+}
+
+function loa_request_by_id(int $id): ?array
+{
+    db_install();
+    $stmt = db()->prepare('SELECT * FROM loa_requests WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ? loa_normalize($row) : null;
+}
+
+function loa_requests_pending(): array
+{
+    return array_values(array_filter(
+        loa_requests_all(),
+        static fn(array $request): bool => ($request['status'] ?? '') === 'pending'
+    ));
+}
+
+function pending_loa_count(): int
+{
+    return count(loa_requests_pending());
+}
+
+function loa_status_label(string $status): string
+{
+    return match ($status) {
+        'pending' => 'Pending',
+        'approved' => 'Approved',
+        'denied' => 'Denied',
+        'withdrawn' => 'Withdrawn',
+        'ended' => 'Ended',
+        default => $status,
+    };
+}
+
+function loa_dates_overlap(string $startA, string $endA, string $startB, string $endB): bool
+{
+    return $startA <= $endB && $startB <= $endA;
+}
+
+function parse_loa_date(string $value): ?string
+{
+    $value = trim($value);
+    $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $value, app_timezone());
+    if (!$parsed instanceof DateTimeImmutable || $parsed->format('Y-m-d') !== $value) {
+        return null;
+    }
+    return $value;
+}
+
+function employee_active_loa(array $employee, ?string $day = null): ?array
+{
+    $day ??= loa_today();
+    foreach (loa_requests_for_employee((int) ($employee['id'] ?? 0)) as $request) {
+        if (($request['status'] ?? '') !== 'approved') {
+            continue;
+        }
+        if (($request['start_date'] ?? '') <= $day && ($request['end_date'] ?? '') >= $day) {
+            return $request;
+        }
+    }
+    return null;
+}
+
+function employee_on_loa(array $employee): bool
+{
+    return employee_active_loa($employee) !== null;
+}
+
+function loa_restriction_message(array $employee): string
+{
+    $loa = employee_active_loa($employee);
+    if ($loa === null) {
+        return '';
+    }
+    return 'You are on an approved LOA from ' . format_loa_day($loa['start_date']) . ' through ' . format_loa_day($loa['end_date']) . '. Clock in, clock out, punch edits, commissions, voting, and psych stay paused until then.';
+}
+
+function reject_active_loa(array $employee): void
+{
+    $message = loa_restriction_message($employee);
+    if ($message !== '') {
+        throw new RuntimeException($message);
+    }
+}
+
+function submit_loa_request(array $employee, string $startDate, string $endDate, string $reason): array
+{
+    if (!employee_can_edit_portal($employee)) {
+        throw new RuntimeException('Medical Board can view the portal, but cannot change anything.');
+    }
+    $startDate = parse_loa_date($startDate) ?? '';
+    $endDate = parse_loa_date($endDate) ?? '';
+    $reason = trim($reason);
+    if ($startDate === '' || $endDate === '') {
+        throw new RuntimeException('Enter a valid start date and end date.');
+    }
+    if ($endDate < $startDate) {
+        throw new RuntimeException('The end date must be on or after the start date.');
+    }
+    if ($reason === '' || mb_strlen($reason) < 8) {
+        throw new RuntimeException('Write a reason of at least 8 characters.');
+    }
+    if (mb_strlen($reason) > 2000) {
+        throw new RuntimeException('Keep the LOA reason under 2,000 characters.');
+    }
+
+    foreach (loa_requests_for_employee((int) $employee['id']) as $existing) {
+        if (!in_array((string) ($existing['status'] ?? ''), ['pending', 'approved'], true)) {
+            continue;
+        }
+        if (loa_dates_overlap($startDate, $endDate, (string) $existing['start_date'], (string) $existing['end_date'])) {
+            throw new RuntimeException('Those dates overlap another pending or approved LOA.');
+        }
+    }
+
+    db_install();
+    $stmt = db()->prepare(
+        'INSERT INTO loa_requests (employee_id, start_date, end_date, reason, status, submitted_at)
+         VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    $stmt->execute([
+        (int) $employee['id'],
+        $startDate,
+        $endDate,
+        $reason,
+        'pending',
+        (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+    ]);
+
+    $saved = loa_request_by_id((int) db()->lastInsertId());
+    if ($saved === null) {
+        throw new RuntimeException('The LOA request could not be saved.');
+    }
+    return $saved;
+}
+
+function withdraw_loa_request(array $employee, int $requestId): array
+{
+    $request = loa_request_by_id($requestId);
+    if ($request === null || (int) $request['employee_id'] !== (int) $employee['id']) {
+        throw new RuntimeException('That LOA request was not found.');
+    }
+    if (($request['status'] ?? '') !== 'pending') {
+        throw new RuntimeException('Only a pending LOA request can be withdrawn.');
+    }
+    $stmt = db()->prepare('UPDATE loa_requests SET status = ? WHERE id = ?');
+    $stmt->execute(['withdrawn', $requestId]);
+    return loa_request_by_id($requestId) ?? $request;
+}
+
+function close_open_punch_for_loa(int $employeeId): void
+{
+    $open = open_punch($employeeId);
+    if ($open === null) {
+        return;
+    }
+    store_update('timeclock.json', static function (array $entries) use ($open): array {
+        foreach ($entries as &$entry) {
+            if (($entry['id'] ?? '') === ($open['id'] ?? '')) {
+                $entry['clock_out'] = (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s');
+            }
+        }
+        unset($entry);
+        return $entries;
+    });
+}
+
+function review_loa_request(array $reviewer, int $requestId, string $decision): array
+{
+    if (!employee_is_high_command($reviewer)) {
+        throw new RuntimeException('Only High Command can approve or deny an LOA.');
+    }
+    $request = loa_request_by_id($requestId);
+    if ($request === null) {
+        throw new RuntimeException('That LOA request was not found.');
+    }
+    if (($request['status'] ?? '') !== 'pending') {
+        throw new RuntimeException('That LOA request has already been reviewed.');
+    }
+    if ((int) $request['employee_id'] === (int) $reviewer['id']) {
+        throw new RuntimeException('A different High Command member must review your own LOA.');
+    }
+    if (!in_array($decision, ['approved', 'denied'], true)) {
+        throw new RuntimeException('Choose approve or deny.');
+    }
+
+    $stmt = db()->prepare('UPDATE loa_requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?');
+    $stmt->execute([
+        $decision,
+        (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+        (int) $reviewer['id'],
+        $requestId,
+    ]);
+
+    $saved = loa_request_by_id($requestId) ?? $request;
+    if ($decision === 'approved') {
+        $today = loa_today();
+        if ($saved['start_date'] <= $today && $saved['end_date'] >= $today) {
+            close_open_punch_for_loa((int) $saved['employee_id']);
+        }
+    }
+    return $saved;
+}
+
+function end_loa_request(array $reviewer, int $requestId): array
+{
+    if (!employee_is_high_command($reviewer)) {
+        throw new RuntimeException('Only High Command can end an LOA.');
+    }
+    $request = loa_request_by_id($requestId);
+    if ($request === null) {
+        throw new RuntimeException('That LOA request was not found.');
+    }
+    if (($request['status'] ?? '') !== 'approved') {
+        throw new RuntimeException('Only an approved LOA can be ended.');
+    }
+    $stmt = db()->prepare('UPDATE loa_requests SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?');
+    $stmt->execute([
+        'ended',
+        (new DateTimeImmutable('now'))->format('Y-m-d\TH:i:s'),
+        (int) $reviewer['id'],
+        $requestId,
+    ]);
+    return loa_request_by_id($requestId) ?? $request;
 }

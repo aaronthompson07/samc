@@ -24,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         reject_view_only_write($user);
+        reject_active_loa($user);
         if ((int) ($patient['provider_id'] ?? 0) === 0 && $action !== 'claim_patient') {
             throw new RuntimeException('Take this patient onto your list before updating the chart.');
         }
@@ -92,7 +93,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $notes = psych_notes_for_patient($patientId);
 $appointments = psych_appointments_for_patient($patientId);
-$viewOnly = employee_is_medical_board($user);
+$onLoa = employee_on_loa($user);
+$viewOnly = employee_is_medical_board($user) || $onLoa;
 $assigned = $viewOnly || (int) ($patient['provider_id'] ?? 0) === (int) $user['id'];
 
 render_header('Psych chart', 'psych', $user);
@@ -101,7 +103,7 @@ render_header('Psych chart', 'psych', $user);
   <div class="wrap">
     <p class="eyebrow">Patient chart</p>
     <h1><?= h($patient['name']) ?></h1>
-    <p class="lead">Login <?= h($patient['username']) ?>. <?= $viewOnly ? 'Medical Board can view this chart. Notes, conditions, and appointments cannot be changed here.' : 'Write notes, record conditions, and keep appointments on this chart.' ?></p>
+    <p class="lead">Login <?= h($patient['username']) ?>. <?= $onLoa ? 'Psych work is paused while your approved LOA is active.' : ($viewOnly ? 'Medical Board can view this chart. Notes, conditions, and appointments cannot be changed here.' : 'Write notes, record conditions, and keep appointments on this chart.') ?></p>
     <div class="hero-actions">
       <a class="btn btn-secondary" href="psych.php">Back to patients</a>
       <a class="btn btn-secondary" href="psych-calendar.php">Psych calendar</a>
@@ -113,6 +115,7 @@ render_header('Psych chart', 'psych', $user);
   <div class="wrap">
     <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
     <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
+    <?php if ($onLoa): ?><p class="notice"><?= h(loa_restriction_message($user)) ?></p><?php endif; ?>
 
     <?php if (!$assigned): ?>
       <div class="panel">

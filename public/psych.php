@@ -12,6 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         reject_view_only_write($user);
+        reject_active_loa($user);
         if ($action === 'claim_patient') {
             $patientId = (int) ($_POST['patient_id'] ?? 0);
             $patient = psych_patient_by_id($patientId);
@@ -33,10 +34,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$viewOnly = employee_is_medical_board($user);
-$myPatients = $viewOnly ? psych_patients() : psych_patients_for_provider((int) $user['id']);
+$onLoa = employee_on_loa($user);
+$boardView = employee_is_medical_board($user);
+$viewOnly = $boardView || $onLoa;
+$myPatients = $boardView ? psych_patients() : psych_patients_for_provider((int) $user['id']);
 $unassigned = psych_unassigned_patients();
-$upcomingSource = $viewOnly ? psych_all_appointments() : psych_appointments_for_provider((int) $user['id']);
+$upcomingSource = $boardView ? psych_all_appointments() : psych_appointments_for_provider((int) $user['id']);
 $upcoming = array_values(array_filter(
     $upcomingSource,
     static function (array $appointment): bool {
@@ -53,8 +56,8 @@ render_header('Psych', 'psych', $user);
 <section class="page-hero">
   <div class="wrap">
     <p class="eyebrow">Psychiatric care</p>
-    <h1><?= $viewOnly ? 'Psych charts' : 'Your psych patients' ?></h1>
-    <p class="lead"><?= $viewOnly ? 'Medical Board can open every psych chart, note, condition, and appointment. Nothing on these pages can be changed from a Medical Board account.' : 'Open a chart to write notes, record conditions, and manage appointments. Use the psych calendar to see when those appointments fall. All times are Eastern.' ?></p>
+    <h1><?= $boardView ? 'Psych charts' : 'Your psych patients' ?></h1>
+    <p class="lead"><?= $onLoa ? 'Psych work is paused while your approved LOA is active. You can still open charts and the psych calendar.' : ($viewOnly ? 'Medical Board can open every psych chart, note, condition, and appointment. Nothing on these pages can be changed from a Medical Board account.' : 'Open a chart to write notes, record conditions, and manage appointments. Use the psych calendar to see when those appointments fall. All times are Eastern.') ?></p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="psych-calendar.php">Open psych calendar</a>
     </div>
@@ -65,13 +68,14 @@ render_header('Psych', 'psych', $user);
   <div class="wrap">
     <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
     <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
+    <?php if ($onLoa): ?><p class="notice"><?= h(loa_restriction_message($user)) ?></p><?php endif; ?>
 
     <div class="psych-layout">
       <div>
         <div class="section-head">
           <div>
-            <p class="eyebrow"><?= $viewOnly ? 'All charts' : 'Assigned' ?></p>
-            <h2><?= $viewOnly ? 'Patients' : 'My patients' ?></h2>
+            <p class="eyebrow"><?= $boardView ? 'All charts' : 'Assigned' ?></p>
+            <h2><?= $boardView ? 'Patients' : 'My patients' ?></h2>
           </div>
           <p><?= count($myPatients) ?> charts</p>
         </div>

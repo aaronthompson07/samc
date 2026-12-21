@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/includes/bootstrap.php';
 $user = require_login();
-$canSubmit = employee_can_edit_portal($user);
+$onLoa = employee_on_loa($user);
+$canSubmit = employee_can_edit_portal($user) && !$onLoa;
 $flash = '';
 $error = '';
 $employeeId = (int) $user['id'];
@@ -25,6 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
     try {
         reject_view_only_write($user);
+        reject_active_loa($user);
         if ($action === 'save_receipt') {
             $receiptRowId = (int) ($_POST['receipt_row_id'] ?? 0);
             save_commission_draft(
@@ -102,6 +104,7 @@ render_header('Commissions', 'commissions', $user);
   <div class="wrap commission-stack">
     <?php if ($flash): ?><p class="form-status"><?= h($flash) ?></p><?php endif; ?>
     <?php if ($error): ?><p class="form-status error"><?= h($error) ?></p><?php endif; ?>
+    <?php if ($onLoa): ?><p class="notice"><?= h(loa_restriction_message($user)) ?></p><?php endif; ?>
 
     <?php if ($viewSubmission): ?>
       <div class="section-head">
@@ -201,6 +204,8 @@ render_header('Commissions', 'commissions', $user);
             <?php endif; ?>
           </div>
         </form>
+      <?php elseif ($onLoa): ?>
+        <p class="muted">Commission receipts are paused while your approved LOA is active.</p>
       <?php else: ?>
         <p class="muted">Medical Board can view commission records. Staff submit receipts from this page.</p>
       <?php endif; ?>
