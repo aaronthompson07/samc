@@ -870,6 +870,34 @@ textarea { min-height: 110px; resize: vertical; }
   background: linear-gradient(180deg, rgba(0, 32, 80, 0.72), rgba(0, 16, 56, 0.72));
 }
 .eom-banner h2 { margin: 6px 0 8px; }
+.home-wrap {
+  width: min(1480px, calc(100% - 40px));
+}
+body:has(.home-wrap) .user-bar .wrap,
+body:has(.home-wrap) .site-footer .wrap {
+  width: min(1480px, calc(100% - 40px));
+}
+.home-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(300px, 0.85fr);
+  gap: 22px;
+  align-items: start;
+}
+.home-main,
+.home-side { min-width: 0; }
+.home-main .stat-row { margin-top: 22px; }
+.home-side .duty-board,
+.home-side .forgotten-board { margin-top: 0; }
+.home-side .forgotten-board { margin-top: 22px; }
+.home-side .section-head {
+  flex-direction: column;
+  align-items: start;
+  gap: 6px;
+}
+.home-side .duty-board-row {
+  flex-direction: column;
+  align-items: stretch;
+}
 .home-winners {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1589,6 +1617,7 @@ textarea { min-height: 110px; resize: vertical; }
     position: static;
     max-height: none;
   }
+  .home-layout,
   .home-winners,
   .duty-board-row,
   .help-layout,

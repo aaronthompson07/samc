@@ -47,6 +47,7 @@ function changelog_history(): array
         ['1.0.40', '2026-12-20', 'Faster page loads', 'Stopped repeating portal setup work on every page and reused loaded staff, punch, and training data during a request.'],
         ['1.0.41', '2026-12-21', 'Duty board, payouts, and notices', 'Added an on-duty board, forgotten clock-out alerts, a personal payout page, and pink Home notices that High Command can post or remove.'],
         ['1.0.42', '2026-12-21', 'Feedback survey and ideas', 'Added a confidential High Command and Low Command survey, plus a department ideas board that keeps the submitter name.'],
+        ['1.0.43', '2026-12-21', 'Wider Home layout', 'Widened Home and moved who is clocked in and forgotten clock-outs to the right of the existing dashboard.'],
     ];
 }
 
