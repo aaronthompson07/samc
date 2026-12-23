@@ -41,11 +41,15 @@ $googleReady = google_configured();
       <img class="login-logo" src="assets/logo@2x.png" alt="SAMC Central Hospital logo">
       <p class="eyebrow">San Andreas Medical Center</p>
       <h1>Staff portal</h1>
-      <p class="lead">Sign in with your Google account. If you have not claimed a roster person yet, you can view the roster and SOPs, then link yourself.</p>
+      <p class="lead">Sign in with your Google account. High Command has to approve every roster claim. Staff Roster and SOPs are open to view without signing in.</p>
+      <p><a href="roster.php">View staff roster</a> · <a href="sops.php">View SOPs</a></p>
       <?php if ($googleReady): ?>
         <a class="btn btn-primary google-btn" href="oauth.php?role=staff">Sign in with Google</a>
       <?php else: ?>
         <p class="form-status error">Google sign-in is not set up yet. Add the Google client ID and secret in config.php.</p>
+      <?php endif; ?>
+      <?php if (app_config_is_local()): ?>
+        <p><a class="btn btn-primary" href="local-login.php">Local demo sign-in</a></p>
       <?php endif; ?>
     </section>
 

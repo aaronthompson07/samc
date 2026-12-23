@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 // Copy this file to config.php and fill in the MySQL and Google details.
 // config.php stays on the server and is not stored in GitHub.
+// This standalone SAMC site keeps its own Google callback, separate from the TARP partner portals.
 return [
     'db' => [
         'host' => 'localhost',

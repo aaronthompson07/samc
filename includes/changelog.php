@@ -54,6 +54,14 @@ function changelog_history(): array
         ['1.0.47', '2026-12-21', 'Uniform hats and glasses', 'Added hats and glasses to the uniform clothing body parts.'],
         ['1.0.48', '2026-12-21', 'Lemon uniform hidden', 'Hid the Lemon certification uniform while leaving the rest of Lemon in place.'],
         ['1.0.49', '2026-12-21', 'Wider staff uniforms', 'Widened the staff uniform cards so the clothing list fits without sideways scrolling.'],
+        ['1.0.50', '2026-12-21', 'Standalone SAMC copy', 'Kept this portal as a standalone SAMC site while matching the current staff tools.'],
+        ['1.0.51', '2026-12-21', 'Three-wide uniforms', 'Showed rank and certification uniforms three across on desktop.'],
+        ['1.0.52', '2026-12-22', 'Live page updates', 'Saved certs, clock punches, and other portal actions in place so the page stays put and reloads the new data without a full refresh.'],
+        ['1.0.53', '2026-12-22', 'Lottery and commission updates', 'Saved lottery receipts, commission drafts, draws, and payout marks in place, and showed the confirmation on the same page.'],
+        ['1.0.54', '2026-12-22', 'Lottery form layout', 'Kept the lottery receipt form full width after a ticket is added so the fields stay readable.'],
+        ['1.0.55', '2026-12-22', 'Live home and roster', 'Refreshed Home and Staff Roster on their own so clock-ins, clock-outs, and new certs show without leaving the page.'],
+        ['1.0.56', '2026-12-22', 'Roster claim approval', 'Required High Command approval for every roster claim, and left Staff Roster and SOPs open to view without a staff login.'],
+        ['1.0.57', '2026-12-22', 'Current SAMC portal sync', 'Brought this standalone copy up to the current SAMC portal, including claim approval, public roster and SOPs, and hidden setup errors.'],
     ];
 }
 

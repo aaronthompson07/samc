@@ -884,7 +884,7 @@ render_header('Admin', 'admin', $user, $section);
         <form method="get" class="search-bar">
           <input type="hidden" name="section" value="tasks">
           <label class="sr-only" for="track-select">Track</label>
-          <select id="track-select" name="track" onchange="this.form.submit()">
+          <select id="track-select" name="track" data-autosubmit>
             <?php foreach ($tracks as $key => $label): ?>
               <option value="<?= h($key) ?>" <?= $key === $track ? 'selected' : '' ?>><?= h($label) ?></option>
             <?php endforeach; ?>
@@ -1454,7 +1454,7 @@ render_header('Admin', 'admin', $user, $section);
       <p class="muted">Staff earn this percent of commissionable receipt sales after the receipt discount. Items marked as not earning commission still appear on receipts, but they do not add to the payout.</p>
       <section class="panel form bonus-scale-add">
         <h2>Commission percent</h2>
-        <p class="muted">The current default is 25%.</p>
+        <p class="muted">The current default is <?= h(format_commission_percent($commissionPercent)) ?>.</p>
         <?php if ($canEdit): ?>
           <form method="post" class="form">
             <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
@@ -2063,7 +2063,7 @@ render_header('Admin', 'admin', $user, $section);
               <img src="<?= h($photo['url']) ?>" alt="<?= h($photo['original_name'] !== '' ? $photo['original_name'] : 'Carousel photo') ?>">
               <p class="muted"><?= h($photo['original_name'] !== '' ? $photo['original_name'] : $photo['filename']) ?></p>
               <?php if ($canEdit): ?>
-                <form method="post" onsubmit="return confirm('Delete this carousel photo?');">
+                <form method="post" data-confirm="Delete this carousel photo?">
                   <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
                   <input type="hidden" name="action" value="delete_carousel">
                   <input type="hidden" name="photo_id" value="<?= h((string) $photo['id']) ?>">
@@ -2169,7 +2169,7 @@ render_header('Admin', 'admin', $user, $section);
                 <article class="panel uniform-admin-photo">
                   <img src="<?= h($photo['url']) ?>" alt="<?= h($uniformSet['label'] . ' ' . $genderLabel . ' uniform') ?>">
                   <p class="muted"><?= h($photo['original_name'] !== '' ? $photo['original_name'] : $photo['filename']) ?></p>
-                  <form method="post" onsubmit="return confirm('Delete this uniform photo?');">
+                  <form method="post" data-confirm="Delete this uniform photo?">
                     <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
                     <input type="hidden" name="action" value="delete_uniform_photo">
                     <input type="hidden" name="kind" value="<?= h($uniformKind) ?>">
@@ -2272,7 +2272,7 @@ render_header('Admin', 'admin', $user, $section);
       </div>
 
       <?php if ($canEdit && $editingSop): ?>
-        <form method="post" class="sop-delete-form" onsubmit="return confirm('Delete this SOP section?');">
+        <form method="post" class="sop-delete-form" data-confirm="Delete this SOP section?">
           <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
           <input type="hidden" name="action" value="delete_sop">
           <input type="hidden" name="id" value="<?= h($editingSop['id']) ?>">
@@ -2294,7 +2294,7 @@ render_header('Admin', 'admin', $user, $section);
         <h2>Gemini API key</h2>
         <p class="muted">Create a free key in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. Staff reports are sent to Gemini when someone clicks Fix report.</p>
         <?php if (ai_configured()): ?>
-          <p class="form-status"><?= h(ai_key_hint()) ?></p>
+          <p class="form-status">A Gemini key is saved.</p>
         <?php endif; ?>
         <label>API key
           <input type="password" name="api_key" required autocomplete="off" placeholder="Paste a new Gemini API key">
@@ -2312,13 +2312,13 @@ render_header('Admin', 'admin', $user, $section);
         <div class="panel">
           <h2>Gemini API key</h2>
           <p class="muted">Medical Board can see whether Reports AI is ready. The key itself stays hidden.</p>
-          <p class="form-status"><?= ai_configured() ? h(ai_key_hint()) : 'No Gemini key is saved.' ?></p>
+          <p class="form-status"><?= ai_configured() ? 'A Gemini key is saved.' : 'No Gemini key is saved.' ?></p>
         </div>
       <?php endif; ?>
     <?php elseif ($section === 'approvals'): ?>
       <section class="panel" id="pending-claims">
-        <h2>Pending ER-1 through ER-8 and Medical Board claims</h2>
-        <p class="muted">High Command has to approve these claims before the Google account is linked. Other callsigns are claimed without approval.</p>
+        <h2>Pending roster claims</h2>
+        <p class="muted">High Command has to approve every claim before the Google account is linked.</p>
         <?php if (!$pendingClaims): ?>
           <p class="empty-note">No claims are waiting for approval.</p>
         <?php else: ?>
@@ -2493,12 +2493,12 @@ render_header('Admin', 'admin', $user, $section);
             </select>
           </label>
         </div>
-        <p class="muted">Enter a name and group. Leave the callsign blank to give them the next open callsign for that group. New staff stay unclaimed until they sign in with Google and claim this roster person. Adding someone to CNA also opens a Lemon certification request. A CNA who earns Lemon is promoted to Registered Nurse after 14 days. ER-1 through ER-8 and Medical Board claims wait for High Command approval.</p>
+        <p class="muted">Enter a name and group. Leave the callsign blank to give them the next open callsign for that group. New staff stay unclaimed until they sign in with Google and claim this roster person. Adding someone to CNA also opens a Lemon certification request. A CNA who earns Lemon is promoted to Registered Nurse after 14 days. Every claim waits for High Command approval.</p>
         <button class="btn btn-primary" type="submit">Add to roster</button>
       </form>
       <?php endif; ?>
 
-      <div class="section-head" style="margin-top: 28px;">
+      <div class="section-head section-head-gap">
         <div>
           <p class="eyebrow">Current roster</p>
           <h2>Active staff</h2>
@@ -2628,7 +2628,7 @@ render_header('Admin', 'admin', $user, $section);
       </div>
 
       <?php if ($removedEmployees): ?>
-        <div class="section-head" style="margin-top: 28px;">
+        <div class="section-head section-head-gap">
           <div>
             <p class="eyebrow">Removed</p>
             <h2>Off the roster</h2>
@@ -2690,7 +2690,7 @@ render_header('Admin', 'admin', $user, $section);
         <form method="get" class="staff-notes-picker">
           <input type="hidden" name="section" value="notes">
           <label>Staff member
-            <select name="notes_for" required onchange="this.form.submit()">
+            <select name="notes_for" required data-autosubmit>
               <option value="">Select a person</option>
               <?php foreach ($notePeople as $person): ?>
                 <option value="<?= h((string) $person['id']) ?>" <?= $notesEmployee && (int) $notesEmployee['id'] === (int) $person['id'] ? 'selected' : '' ?>>

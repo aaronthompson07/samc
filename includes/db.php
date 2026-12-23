@@ -1,6 +1,25 @@
 <?php
 declare(strict_types=1);
 
+function app_config_is_local(): bool
+{
+    if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {
+        return true;
+    }
+
+    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $host = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? '')));
+    if (str_starts_with($host, '[')) {
+        $end = strpos($host, ']');
+        $host = $end === false ? $host : substr($host, 1, $end - 1);
+    } else {
+        $host = explode(':', $host, 2)[0];
+    }
+
+    return in_array($remote, ['127.0.0.1', '::1'], true)
+        && in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+}
+
 function app_config(): array
 {
     static $config = null;

@@ -1,5 +1,25 @@
 DirectoryIndex index.php index.html
 
+<FilesMatch "^(config\.php|config\.example\.php)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  Header always set Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-src 'none'"
+
+  <IfModule mod_setenvif.c>
+    SetEnvIf HTTPS "on" SAMC_HTTPS
+    SetEnvIf X-Forwarded-Proto "^https$" SAMC_HTTPS
+  </IfModule>
+  Header always set Strict-Transport-Security "max-age=15552000" env=SAMC_HTTPS
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteRule ^$ /public/ [R=302,L]

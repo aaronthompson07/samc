@@ -67,7 +67,12 @@ try {
 
     complete_google_callback((string) $_GET['code'], (string) ($_GET['state'] ?? ''));
 } catch (Throwable $exception) {
-    $error = $exception->getMessage();
+    if (!$exception instanceof RuntimeException) {
+        error_log('SAMC Google sign-in error: ' . $exception->getMessage());
+    }
+    $error = $exception instanceof RuntimeException
+        ? $exception->getMessage()
+        : 'Google sign-in failed.';
 }
 
 header('Location: index.php?error=' . rawurlencode($error !== '' ? $error : 'Google sign-in failed.'));
