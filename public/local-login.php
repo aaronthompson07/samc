@@ -22,7 +22,7 @@ if ($employee === null || empty($employee['active']) || !employee_is_high_comman
 }
 
 if ($employee === null) {
-    header('Location: index.php?error=' . rawurlencode('No active High Command account is available for the local demo.'));
+    header('Location: index.php?error=' . rawurlencode('No active Department Head account is available for the local demo.'));
     exit;
 }
 
